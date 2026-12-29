@@ -142,6 +142,9 @@ export class Ui {
   private shownTab = "";
   private shownPlace = "";
   private hoverAt = 0;
+  /** The drag bar under the docked menu is under a hand or is being dragged. */
+  handleHover = false;
+  handleGrab = false;
   /** Which way the next page comes in. */
   private way: "up" | "left" | "right" = "up";
   /** Set when the panel of the wide menu was painted again. */

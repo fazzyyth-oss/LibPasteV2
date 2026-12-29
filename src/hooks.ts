@@ -64,6 +64,7 @@ const WANTED: Record<string, string[]> = {
   "GorillaNetworking.GorillaComputer": ["instance", "roomToJoin", "ProcessRoomState"],
   "BetterDayNightManager": ["instance", "OnPlayerJoined", "SetTimeOfDay", "ClearTimeOfDay", "UpdateTimeOfDay", "currentSetting", "lastSentTimeIndex", "SetFixedWeather", "ClearFixedWeather", "overrideWeather", "overrideWeatherType"],
   "GorillaGameManager": ["instance", "slowJumpLimit", "fastJumpLimit"],
+  "GorillaGameModes.GameMode": ["ReportTag"],
   "GreyZoneManager": ["Instance", "GreyZoneActive"],
   "GorillaTagManager": ["currentInfected", "currentIt", "isCurrentlyTag"],
   "UnityEngine.RenderSettings": ["fog"],

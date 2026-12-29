@@ -53,7 +53,7 @@ import { facingYou, letters, turned } from "../src/logo.ts";
 import { palette } from "../src/theme.ts";
 import { Mesh2D } from "../src/mesh.ts";
 import { H, halves, Poke, Ui, W } from "../src/ui.ts";
-import { WIDE_H, WIDE_W } from "../src/wide.ts";
+import { HANDLE, onHandle, WIDE_H, WIDE_W } from "../src/wide.ts";
 import { shades } from "../src/lidar.ts";
 import { INPUT as LIDAR, OUTPUT as DOTS } from "../src/lidarc.ts";
 import { clouds, hills, lights, mood, shell, stars } from "../src/blocky.ts";
@@ -170,7 +170,7 @@ if (turn()) {
       ui.press("next"); ui.build(); if (ui.index === 0) break;
     }
   }
-  same("all pages opened", titles.size, ui.order.length + 4 + lists.length); same("no page is lost", [new Set(ui.order).size, ui.order.length, Object.keys(ui.pages).filter(p => !ui.pages[p].hidden && !ui.order.includes(p))], [33, 33, []]);
+  same("all pages opened", titles.size, ui.order.length + 4 + lists.length); same("no page is lost", [new Set(ui.order).size, ui.order.length, Object.keys(ui.pages).filter(p => !ui.pages[p].hidden && !ui.order.includes(p))], [34, 34, []]);
   const all = ui.all as any[]; same("no id is used twice", new Set(all.map(i => i.id)).size, all.length);
   check("every item has a hint", all.every(i => i.tip), all.filter(i => !i.tip).map(i => i.id));
   // Press every single thing twice. Nothing may throw.
@@ -288,6 +288,72 @@ if (turn()) {
   const r = boot({ dock: true, rightHand: true }); r.g.poller.rightControllerSecondaryButton = true; r.frames(4); r.g.poller.rightControllerSecondaryButton = false; r.frames(30); same("B works for the right hand", r.client.menu.visible, true); quiet(r);
   const e = boot({ dock: true }, g => { g.tagger.mainCamera = null; g.tagger.headCollider = null; }); e.open(); check("works without a camera", e.client.menu.visible);
 }
+// ---- the drag grip of the docked menu
+if (turn()) {
+  const t = boot({ dock: true, flow: false }), { g, client, ui, menu } = t, s = client.s;
+  check("the grip hangs below the dock", HANDLE.y + HANDLE.h / 2 < -WIDE_H / 2 && HANDLE.y - HANDLE.h / 2 > -WIDE_H / 2 - 42, HANDLE);
+  const share = HANDLE.w / WIDE_W;
+  check("the grip is the right size", share >= 0.5 && share <= 0.7 && HANDLE.h >= 8 && HANDLE.h <= 14, [share, HANDLE.h]);
+  check("the grip has a grab area", onHandle(0, HANDLE.y) && onHandle(HANDLE.w / 2, HANDLE.y) && !onHandle(WIDE_W / 2, 0), HANDLE);
+  g.hand.left.rot = g.hand.right.rot = lookAlong([0, 0, -1]);
+  g.poller.leftControllerSecondaryButton = true; t.frames(3); g.poller.leftControllerSecondaryButton = false; t.frames(40);
+  check("docked for the grip", client.menu.visible && menu.docked);
+  const gripColors = () => {
+    ui.build();
+    const m = ui.rings, out: number[][] = [];
+    for (let i = 0; i < m.count; i++) {
+      const x = m.verts[i * 3], y = m.verts[i * 3 + 1];
+      if (Math.abs(y - HANDLE.y) <= HANDLE.h / 2 + 1.2 && Math.abs(x) <= HANDLE.w / 2 + 1.2) out.push([m.colors[i * 4], m.colors[i * 4 + 1], m.colors[i * 4 + 2]]);
+    }
+    return out;
+  };
+  const close = (c: number[], e: number[]) => c.every((v, i) => Math.abs(v - e[i]) < 0.003), edge = palette(s.theme, 1).edge, drawn = gripColors();
+  check("the grip is in the theme colour", drawn.length > 0 && drawn.every(c => close(c, [...edge])), drawn.slice(0, 2));
+  s.theme = "Ocean"; const ocean = palette("Ocean", 1).edge, other = gripColors();
+  check("the grip changes with the theme", other.length > 0 && other.every(c => close(c, [...ocean])) && !close(other[0], [...edge]), other[0]);
+  s.theme = "LibPaste"; ui.dirty = true; t.frames(2);
+  const base = () => 0.0009 * menu.grow, gripAt = () => add(menu.pos, rotate(menu.rot, [0, HANDLE.y * base(), 0])), right = g.hand.right;
+  right.rot = lookAlong(sub(gripAt(), right.pos)); t.frames(25);
+  same("pointing at the grip lights it up", ui.handleHover, true);
+  g.poller.rightControllerIndexFloat = 1; t.frames(2);
+  check("the trigger grabs the grip", !!(menu as any).drag && ui.handleGrab);
+  const startPos = [...menu.pos] as V3, startRot = [...menu.rot] as Quat, head0 = { pos: [...g.eyes.pos] as V3, rot: [...g.eyes.rot] as Quat };
+  g.eyes.pos = add(head0.pos, [0.2, 0.1, -0.1]); g.eyes.rot = lookAlong([0.8, 0, 0.6]);
+  const head1 = { pos: [...g.eyes.pos] as V3, rot: [...g.eyes.rot] as Quat }, turn = qmul(head1.rot, conj(head0.rot));
+  const wantPos = add(head1.pos, rotate(turn, sub(startPos, head0.pos))), wantRot = qmul(turn, startRot), far = length(sub(wantPos, startPos));
+  t.frames(2);
+  const early = length(sub(menu.pos, startPos));
+  check("the held menu follows smoothly, not with a jerk", early > 0.001 && early < far * 0.6, [early, far]);
+  t.frames(80);
+  check("the held menu stays in front of you", length(sub(menu.pos, wantPos)) < 0.01, [menu.pos, wantPos]);
+  check("and turns with your head", Math.abs(menu.rot.reduce((a: number, v: number, i: number) => a + v * wantRot[i], 0)) > 0.9999, menu.rot);
+  const beforeDrag = [...menu.pos] as V3, shift: V3 = [0.12, 0.08, 0.1];
+  right.pos = add(right.pos as V3, shift); t.frames(80);
+  const moved = sub(menu.pos, beforeDrag);
+  check("the hand drags it on every axis", moved.every((v, i) => Math.abs(v - shift[i]) < 0.015), moved);
+  g.poller.rightControllerIndexFloat = 0; t.frames(2);
+  const leftPos = [...menu.pos] as V3, leftRot = [...menu.rot] as Quat;
+  check("letting go ends the hold", !(menu as any).drag && !ui.handleGrab);
+  right.pos = add(right.pos as V3, [-0.2, 0.1, 0]); g.eyes.pos = add(head1.pos, [0.3, 0, 0.2]); g.eyes.rot = lookAlong([0, 0, 1]);
+  t.frames(60);
+  same("the menu stays where it was let go", menu.pos, leftPos);
+  check("and keeps its angle", Math.abs(menu.rot.reduce((a: number, v: number, i: number) => a + v * leftRot[i], 0)) > 0.99999, menu.rot);
+  quiet(t); client.stop(); same("stop removes it all", F.layers.size, 0);
+}
+if (turn()) {
+  // Letting go when the dock is turned off or the mod unloads.
+  for (const off of ["dock", "stop"] as const) {
+    const t = boot({ dock: true, flow: false }), { g, client, ui, menu } = t;
+    g.hand.left.rot = g.hand.right.rot = lookAlong([0, 0, -1]);
+    g.poller.leftControllerSecondaryButton = true; t.frames(3); g.poller.leftControllerSecondaryButton = false; t.frames(40);
+    const right = g.hand.right, k = 0.0009 * menu.grow;
+    right.rot = lookAlong(sub(add(menu.pos, rotate(menu.rot, [0, HANDLE.y * k, 0])), right.pos)); t.frames(25);
+    g.poller.rightControllerIndexFloat = 1; t.frames(2);
+    check(`holding before ${off}`, !!(menu as any).drag && ui.handleGrab);
+    if (off === "dock") { client.s.dock = false; t.frames(30); } else client.stop();
+    same(`${off === "dock" ? "turning off the dock" : "unloading"} lets go`, [!!(menu as any).drag, ui.handleGrab, ui.handleHover], [false, false, false]);
+  }
+}
 
 // ---- the wide layout
 if (turn()) {
@@ -310,7 +376,7 @@ if (turn()) {
       ui.build(); ui.buildLive(); const hits = ui.hits as any[], main = hits.filter(h => !/^(star|less):/.test(h.id));
       for (const h of hits) { check(`wide ${name} ${h.id} is reachable`, ui.hit(h.x, h.y) === h.id || h.id.startsWith("item:"), h); check(`wide ${name} ${h.id} is inside`, Math.abs(h.x) + h.w / 2 <= hw && Math.abs(h.y) + h.h / 2 <= hh, h); }
       for (let a = 0; a < main.length; a++) for (let b = a + 1; b < main.length; b++) check(`wide ${name} buttons do not overlap`, Math.abs(main[a].x - main[b].x) >= (main[a].w + main[b].w) / 2 - 0.01 || Math.abs(main[a].y - main[b].y) >= (main[a].h + main[b].h) / 2 - 0.01, [main[a].id, main[b].id]);
-      for (const m of [ui.fill, ui.rings, ui.live]) { let out = 0, bad = 0; for (let v = 0; v < m.count; v++) { if (Math.abs(m.verts[v * 3]) > hw + 2 || Math.abs(m.verts[v * 3 + 1]) > hh + 2) out++; if (![0, 1, 2, 3].every(k => m.colors[v * 4 + k] >= 0 && m.colors[v * 4 + k] <= 1)) bad++; } check(`wide ${name} stays on the panel`, !out && !bad && m.count < 65000, [out, bad, m.count]); }
+      for (const m of [ui.fill, ui.rings, ui.live]) { let out = 0, bad = 0; for (let v = 0; v < m.count; v++) { if (Math.abs(m.verts[v * 3]) > hw + 2 || m.verts[v * 3 + 1] > hh + 2 || m.verts[v * 3 + 1] < -hh - 42) out++; if (![0, 1, 2, 3].every(k => m.colors[v * 4 + k] >= 0 && m.colors[v * 4 + k] <= 1)) bad++; } check(`wide ${name} stays on the panel`, !out && !bad && m.count < 65000, [out, bad, m.count]); }
       if (!hits.some(h => h.id === "next")) break; ui.press("next");
     }
     check(`${name} has a way out`, ui.hits.some((h: any) => h.id === "close") && ui.hits.some((h: any) => h.id === "tab:Settings") && ui.hits.some((h: any) => h.id === "back") === !ui.order.includes(name)); if (ui.order.includes(name)) check(`${name} is next to its neighbors`, ui.group.pages.every((p: string) => ui.hits.some((h: any) => h.id === `page:${p}`))); check(`${name} lights up one tab`, ui.hits.filter((h: any) => h.id.startsWith("tab:") && h.light).length === 1);
@@ -728,7 +794,7 @@ if (turn()) {
   const t = boot({ motion: false }), { ui, client } = t; t.open(); const [hw, hh] = [W / 2, H / 2];
   for (let skin = 0; skin < SKINS.length; skin++) for (const wide of [false, true]) for (const dockColor of [0, 1]) {
     client.s.skin = skin; client.s.dockColor = dockColor; ui.wide = wide; const [w, h] = wide ? [WIDE_W / 2, WIDE_H / 2] : [hw + 47, hh + 47];
-    for (const page of ["Settings", "Practice", "Skins", "Players", "Skies", "Map Light", "Boards", "Emojis", "Info"]) { ui.home(); if (ui.page !== page) ui.open(page); ui.build(); ui.buildLive(); for (const m of [ui.fill, ui.rings, ui.live]) { let ok = m.indices % 3 === 0; for (let i = 0; i < m.count; i++) if (!(Math.abs(m.verts[i * 3]) <= w + 1 && Math.abs(m.verts[i * 3 + 1]) <= h + 1)) ok = false; for (let i = 0; i < m.count * 4; i++) if (!Number.isFinite(m.colors[i])) ok = false; check(`${SKINS[skin].name} ${page} stays inside`, ok); } }
+    for (const page of ["Settings", "Practice", "Skins", "Players", "Skies", "Map Light", "Boards", "Emojis", "Info"]) { ui.home(); if (ui.page !== page) ui.open(page); ui.build(); ui.buildLive(); for (const m of [ui.fill, ui.rings, ui.live]) { let ok = m.indices % 3 === 0; for (let i = 0; i < m.count; i++) if (!(Math.abs(m.verts[i * 3]) <= w + 1 && m.verts[i * 3 + 1] <= h + 1 && m.verts[i * 3 + 1] >= -(wide ? h + 42 : h + 1))) ok = false; for (let i = 0; i < m.count * 4; i++) if (!Number.isFinite(m.colors[i])) ok = false; check(`${SKINS[skin].name} ${page} stays inside`, ok); } }
   }
   ui.wide = false; client.s.skin = 5; client.s.dockColor = 0; t.frames(3); t.page("home", "item:page.Themes", "item:theme.Mint"); same("a theme leaves the skin", [client.s.skin, client.s.theme], [0, "Mint"]); quiet(t);
 }
@@ -876,6 +942,80 @@ if (turn()) {
   for (let i = 0; i < 100; i++) { for (const o of [g.hand.left, g.eyes]) o.pos = add(o.pos, [0, Math.sin(i * 0.3) * 0.04, 0.02]); t.frames(1); } same("walking is no shake", f.answer, -1); g.eyes.pos = [0, 1.2, 0]; g.hand.left.pos = home; t.frames(100); f.turns = []; f.shaking = false; f.answer = -1;
   let old = -1; for (let i = 0; i < 25; i++) { shake(); check("an answer and never the same twice", f.answer >= 0 && f.answer !== old, [f.answer, old]); old = f.answer; } g.poller.leftControllerGripFloat = 0; t.frames(3); same("letting go hides it", ball(), 0);
   g.poller.leftControllerGripFloat = 1; t.open(); t.frames(30); same("not while the menu is on that hand", ball(), 0); t.page("item:page.Fun"); t.poke("item:fun.ball"); same("the switch works", client.s.ball8, false); client.stop(); same("all gone", F.layers.size, 0); quiet(t);
+}
+if (turn()) {
+  // The AWP sound when you tag someone.
+  const t = boot({ tagAwp: true }, () => {
+    const Mode = new F.Klass("GorillaGameModes.GameMode", { kinds: { ReportTag: ["ref"] } });
+    Mode.methods.ReportTag = new F.Fn(Mode, "ReportTag", F.stat((_p: any) => {}));
+    F.classes.set("GorillaGameModes.GameMode", Mode);
+  });
+  const { g, client } = t, awp = (client.fun as any).tagAwp, fn = F.classes.get("GorillaGameModes.GameMode")!.methods.ReportTag, me = g.me.Creator, remote = g.rigs[1].Creator;
+  const reportTag = (target: any) => { for (const l of fn.listeners) l.onEnter!([target]); };
+  t.frames(20); same("TagAWP hooks ReportTag", fn.listeners.size, 1);
+  const clip = awp.speaker.clip(new Float32Array(1000)); awp.clip = clip;
+  let sounds = g.sounds.length; reportTag(remote); t.frames(1); same("a report alone is quiet", g.sounds.length, sounds);
+  g.mode.isCurrentlyTag = true; g.mode.currentIt = me; for (let i = 0; i < 15 && g.sounds.length === sounds; i++) t.frames(1);
+  same("you tag someone and hear it", [g.sounds.length - sounds, g.sounds.at(-1) === clip], [1, true]);
+  sounds = g.sounds.length; reportTag(remote); t.frames(1); same("not twice in a moment", g.sounds.length, sounds);
+  t.frames(11); reportTag(remote); t.frames(1); same("the next tag plays", g.sounds.length - sounds, 1);
+  g.mode.isCurrentlyTag = false; g.mode.currentIt = null; t.frames(20); sounds = g.sounds.length;
+  reportTag(remote); t.frames(30); g.mode.isCurrentlyTag = true; g.mode.currentIt = me; t.frames(20); same("an old report waits for nothing", g.sounds.length, sounds);
+  reportTag(me); t.frames(2); same("you are not a target", g.sounds.length, sounds);
+  reportTag(remote); client.s.tagAwp = false; t.frames(20); same("off removes the hook and stays quiet", [fn.listeners.size, g.sounds.length], [0, sounds]);
+  client.s.tagAwp = true; t.frames(20); reportTag(remote); t.frames(1); same("on again", [fn.listeners.size, g.sounds.length - sounds], [1, 1]);
+  client.stop(); same("stopping removes the hook", fn.listeners.size, 0); quiet(t);
+}
+if (turn()) {
+  // Choosing the TagAWP mode next to its switch.
+  const t = boot({ tagAwp: true }), { client, ui } = t;
+  t.open(); t.page("item:page.Fun");
+  const mode = () => ui.list().find((i: any) => i.id === "fun.tagawpmode"), name = () => mode()?.label();
+  same("the mode starts as TagAWP", [name(), client.s.tagAwpMode], ["mode: TagAWP", 0]);
+  t.poke("item:fun.tagawpmode");
+  same("it switches to TagAWPvoice", [name(), client.s.tagAwpMode], ["mode: TagAWPvoice", 1]);
+  t.poke("item:fun.tagawpmode");
+  same("and back to TagAWP", [name(), client.s.tagAwpMode], ["mode: TagAWP", 0]);
+  same("the saved mode is used on the next start", boot({ tagAwpMode: 1 }).client.s.tagAwpMode, 1);
+  client.stop();
+}
+if (turn()) {
+  // The voice mode of TagAWP.
+  const t = boot({ tagAwp: true, tagAwpMode: 1 }, () => {
+    const Mode = new F.Klass("GorillaGameModes.GameMode", { kinds: { ReportTag: ["ref"] } });
+    Mode.methods.ReportTag = new F.Fn(Mode, "ReportTag", F.stat((_p: any) => {}));
+    F.classes.set("GorillaGameModes.GameMode", Mode);
+  });
+  const { g, client } = t, awp = (client.fun as any).tagAwp, fn = F.classes.get("GorillaGameModes.GameMode")!.methods.ReportTag, me = g.me.Creator, remote = g.rigs[1].Creator;
+  const report = (target: any) => { for (const l of fn.listeners) l.onEnter!([target]); }, usual = () => [g.mic.SourceType, g.mic.AudioClip === "old", g.mic.LoopAudioClip];
+  g.mode.isCurrentlyTag = true; g.mode.currentIt = me; t.frames(20);
+  const samples = new Float32Array(24000); for (let i = 0; i < samples.length; i++) samples[i] = Math.sin(i * 0.05) * 0.1;
+  awp.samples = samples; awp.clip = awp.speaker.clip(samples);
+  same("the mic starts as it was", usual(), [2, true, true]);
+  let sounds = g.sounds.length; report(remote);
+  for (let i = 0; i < 3 && g.mic.SourceType !== 1; i++) t.frames(1);
+  same("TagAWPvoice speaks through the game voice", [g.mic.SourceType, g.mic.AudioClip?.n, g.mic.AudioClip?.rate, g.mic.LoopAudioClip, g.sounds.length - sounds, g.sounds.at(-1) === g.mic.AudioClip], [1, 24000, 24000, false, 1, true]);
+  same("it keeps the same TagAWP hook", fn.listeners.size, 1);
+  for (let i = 0; i < 95 && g.mic.SourceType !== 2; i++) t.frames(1);
+  same("the mic comes back when the shot ends", usual(), [2, true, true]);
+  t.frames(15); report(remote); t.frames(1);
+  check("the voice plays again", g.mic.SourceType === 1);
+  client.s.tagAwpMode = 0; t.frames(1);
+  same("changing mode stops the voice and gives the mic back", [usual(), fn.listeners.size], [[2, true, true], 1]);
+  sounds = g.sounds.length; report(remote); t.frames(1);
+  same("TagAWP mode plays only locally", [g.sounds.length - sounds, g.sounds.at(-1) === awp.clip, g.mic.SourceType], [1, true, 2]);
+  client.s.tagAwpMode = 1; t.frames(1);
+  same("the hook stays after switching back", [fn.listeners.size, usual()], [1, [2, true, true]]);
+  report(remote); t.frames(1);
+  check("voice is back", g.mic.SourceType === 1);
+  client.s.tagAwp = false; t.frames(1);
+  same("turning TagAWP off stops the voice and removes the hook", [usual(), fn.listeners.size], [[2, true, true], 0]);
+  client.s.tagAwp = true; g.mode.isCurrentlyTag = true; g.mode.currentIt = me; t.frames(20);
+  report(remote); t.frames(1);
+  check("voice starts before unload", g.mic.SourceType === 1);
+  client.stop();
+  same("unloading restores the mic", usual(), [2, true, true]);
+  quiet(t);
 }
 
 // ---- tag sounds and the kill feed
@@ -1130,18 +1270,79 @@ if (turn()) {
   const wave = (n: number, rate: number, loud: number, channels = 1) => { const b = new Uint8Array(44 + n * 2 * channels), v = new DataView(b.buffer), w = (at: number, x: string) => [...x].forEach((c, i) => { b[at + i] = c.charCodeAt(0); }); w(0, "RIFF"); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, channels, true); v.setUint32(24, rate, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2 * channels, true); for (let i = 0; i < n * channels; i++) v.setInt16(44 + i * 2, Math.sin(Math.floor(i / channels) * 440 * 6.2832 / rate) * 32767 * loud, true); return b; };
   const rms = (d: Float32Array) => { let s = 0; for (const x of d) s += x * x; return Math.sqrt(s / d.length); };
   const loud = polish(wav(wave(44100, 44100, 1, 2))!, 0.1), quiet_ = polish(wav(wave(8000, 8000, 0.1))!, 0.1), long = polish(wav(wave(44100 * 12, 44100, 1))!, 0.1);
-  same("one second stays one second", [loud.length, quiet_.length, long.length], [24000, 24000, 240000]); check("earrape gets turned down", rms(loud) < 0.101 && rms(loud) > 0.09, rms(loud)); check("no hard edges", loud[0] === 0 && Math.abs(loud[23999]) < 0.01); same("not a sound", [wav(new Uint8Array(10)), wav(new Uint8Array(90))], [null, null]); const cut = wave(100, 44100, 1); same("cut off file", wav(cut.subarray(0, 100))!.data.length, 28);
+  same("one second stays one second", [loud.length, quiet_.length, long.length], [24000, 24000, 288000]); check("earrape gets turned down", rms(loud) < 0.101 && rms(loud) > 0.09, rms(loud)); check("no hard edges", loud[0] === 0 && Math.abs(loud[23999]) < 0.01); same("not a sound", [wav(new Uint8Array(10)), wav(new Uint8Array(90))], [null, null]); const cut = wave(100, 44100, 1); same("cut off file", wav(cut.subarray(0, 100))!.data.length, 28);
   const files: Files = { read: n => (n === "libpaste-sounds.txt" ? "libpaste-sound-0.wav|vine_boom\nlibpaste-sound-1.wav|брат\nlibpaste-sound-2.wav|broken\n../../x.wav|evil\nlibpaste-sound-3.exe|bad" : undefined), write: () => {}, bytes: n => (n === "libpaste-sound-0.wav" ? wave(44100, 44100, 1) : n === "libpaste-sound-1.wav" ? wave(44100 * 12, 44100, 1) : new Uint8Array(50)) };
   const t = boot({}, undefined, files), { g, client } = t, mic = g.mic, state = () => [mic.SourceType, mic.AudioClip === "old", mic.LoopAudioClip], usual = [2, true, true], wait = (ms: number) => { t.frames(Math.ceil(ms / 11)); };
   t.frames(40); PUBLIC(g); t.open(); t.page("item:page.Soundboard"); t.frames(5); same("the good ones", client.clips.mine.map(m => m.name), [...BUILTIN.map(b => b[0]), "vine boom", "брат", "broken"]);
   { const long = "That one sinister larp acceleration song idk", now = Date.now(), c = client.clips; same("long names take turns", [...new Set([0, 1, 2, 3].map(i => { (c as any).seenAt = now + i * 1500; return c.title(long, now + i * 1500); }))].sort(), ["That one sinister", "larp acceleration", "song idk"]); same("and are whole everywhere else", c.title(long, now + 9e6), long); (c as any).seenAt = now; }
-  t.poke("item:clip.vine boom"); wait(300); same("never in public", [state(), g.restarts.n, t.ui.toast?.text], [usual, 0, "Only works in private rooms"]);
-  PRIVATE(g); t.frames(20); t.poke("item:clip.vine boom"); t.frames(12); same("plays", [mic.SourceType, mic.AudioClip.n, mic.AudioClip.rate, mic.LoopAudioClip, client.clips.playing], [1, 24000, 24000, false, "vine boom"]); check("you hear it too", g.sounds.at(-1) === mic.AudioClip); wait(1600); same("mic is back", [state(), client.clips.playing, g.restarts.n], [usual, null, 2]);
-  client.clips.press("vine boom", Date.now()); t.frames(5); same("has to wait", state(), usual); wait(3200); client.clips.press("брат", Date.now()); t.frames(40); same("ten seconds at most", mic.AudioClip.n, 240000); PUBLIC(g); wait(250); same("stops when the room opens", state(), usual);
-  PRIVATE(g); wait(3200); client.clips.press("vine boom", Date.now()); t.frames(5); client.clips.press("vine boom", Date.now()); same("press again to stop", [state(), client.clips.playing], [usual, null]); wait(3200); mic.TransmitEnabled = false; client.clips.press("vine boom", Date.now()); t.frames(5); same("muted stays muted", [state(), client.clips.playing], [usual, null]); mic.TransmitEnabled = true;
-  client.clips.press("broken", Date.now()); t.frames(5); same("broken file", [state(), client.clips.playing], [usual, null]); client.clips.press("vine boom", Date.now()); t.frames(5); same("on", mic.SourceType, 1); g.net.InRoom = false; wait(250); same("leaving", state(), usual); g.net.InRoom = true; PRIVATE(g); wait(3200); client.clips.press("vine boom", Date.now()); t.frames(5); same("on again", mic.SourceType, 1); client.stop(); same("stopping gives it back", state(), usual); quiet(t);
+  t.poke("item:clip.vine boom"); wait(300); same("plays in public", [mic.SourceType, mic.AudioClip.n, mic.AudioClip.rate, mic.LoopAudioClip, client.clips.playing], [1, 24000, 24000, false, "vine boom"]); check("you hear it too", g.sounds.at(-1) === mic.AudioClip); wait(1600); same("mic is back", [state(), client.clips.playing, g.restarts.n], [usual, null, 2]);
+  client.clips.press("vine boom", Date.now()); t.frames(5); same("plays right away", [mic.SourceType, client.clips.playing], [1, "vine boom"]); client.clips.press("брат", Date.now()); t.frames(40); same("ten minutes at most", mic.AudioClip.n, 288000); PUBLIC(g); wait(250); same("keeps going in public", [client.clips.playing, mic.SourceType], ["брат", 1]); client.clips.press("брат", Date.now()); t.frames(5); same("press again to stop", [state(), client.clips.playing], [usual, null]);
+  client.clips.press("vine boom", Date.now()); t.frames(5); client.clips.press("vine boom", Date.now()); same("press again to stop", [state(), client.clips.playing], [usual, null]); mic.TransmitEnabled = false; client.clips.press("vine boom", Date.now()); t.frames(5); same("muted stays muted", [state(), client.clips.playing], [usual, null]); mic.TransmitEnabled = true;
+  client.clips.press("broken", Date.now()); t.frames(5); same("broken file", [state(), client.clips.playing], [usual, null]); client.clips.press("vine boom", Date.now()); t.frames(5); same("on", mic.SourceType, 1); g.net.InRoom = false; wait(250); same("leaving", state(), usual); g.net.InRoom = true; PRIVATE(g); wait(250); client.clips.press("vine boom", Date.now()); t.frames(5); same("on again", mic.SourceType, 1); client.stop(); same("stopping gives it back", state(), usual); quiet(t);
   const gone = boot({}, g => { F.classes.get("Photon.Voice.Unity.Recorder")!.strip("RestartRecording"); }, files); gone.frames(40); PRIVATE(gone.g); gone.client.clips.press("vine boom", Date.now()); gone.frames(5); same("a game without it", [gone.client.clips.playing, gone.g.mic.SourceType], [null, 2]); quiet(gone);
   const bad = boot({}, g => { g.restarts.bad = true; }, files); bad.frames(40); PRIVATE(bad.g); bad.client.clips.press("vine boom", Date.now()); bad.frames(5); same("an error gives the mic back", [bad.client.clips.playing, bad.g.mic.SourceType, bad.g.mic.AudioClip], [null, 2, "old"]);
+}
+if (turn()) {
+  // The soundboard buttons: Refresh Sounds and Fix Microphone.
+  const wave = (n: number, rate = 24000) => { const b = new Uint8Array(44 + n * 2), v = new DataView(b.buffer), w = (at: number, x: string) => [...x].forEach((c, i) => { b[at + i] = c.charCodeAt(0); }); w(0, "RIFF"); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true); for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.sin(i * 440 * 6.2832 / rate) * 14000, true); return b; };
+  let list = "libpaste-sound-0.wav|first\n";
+  const wrote = new Map<string, string>(), tone = wave(48000);
+  const files: Files = { read: n => n === "libpaste-sounds.txt" ? list : wrote.get(n), write: (n, text) => { wrote.set(n, text); }, bytes: n => n === "libpaste-sound-0.wav" || n === "libpaste-sound-1.wav" ? tone : undefined };
+  const t = boot({}, undefined, files), { g, client, ui } = t;
+  const usual = () => [g.mic.SourceType, g.mic.AudioClip === "old", g.mic.LoopAudioClip, g.mic.TransmitEnabled];
+  t.frames(40); PUBLIC(g); t.open(); t.page("item:page.Soundboard"); t.frames(5);
+  const labels = ui.list().map((i: any) => typeof i.label === "function" ? i.label() : i.label);
+  check("the soundboard has the refresh button", labels.includes("Refresh Sounds"));
+  check("the soundboard has the fix microphone button", labels.includes("Fix Microphone"));
+  list = "libpaste-sound-0.wav|one\nlibpaste-sound-1.wav|two\n";
+  t.poke("item:clips.refresh"); t.frames(2);
+  same("refresh updates the sounds", client.clips.mine.slice(-2).map((m: any) => m.name), ["one", "two"]);
+  check("refresh makes no duplicate ids", new Set(client.clips.mine.map((m: any) => m.id)).size === client.clips.mine.length);
+  same("refresh writes the command", /^\d+$/.test((wrote.get("libpaste-sounds.cmd") ?? "").trim()), true);
+  same("refresh tells what it found", [ui.toast?.text, ui.list().some((i: any) => i.id === "clip.one") && ui.list().some((i: any) => i.id === "clip.two") && !ui.list().some((i: any) => i.id === "clip.first")], ["Found 2 sounds", true]);
+  t.poke("item:clips.refresh"); t.frames(2);
+  same("refreshing again changes nothing", client.clips.mine.slice(-2).map((m: any) => m.name), ["one", "two"]);
+  check("still no duplicates", new Set(client.clips.mine.map((m: any) => m.id)).size === client.clips.mine.length);
+  list = "libpaste-sound-0.wav|fresh\n";
+  t.poke("item:clips.refresh");
+  const beat = (wrote.get("libpaste-sounds.cmd") ?? "").trim();
+  wrote.set("libpaste-sounds-status.txt", `${beat} 1\n`); t.frames(2);
+  same("the helper answer reloads the list", [client.clips.mine.slice(-1).map((m: any) => m.name), ui.toast?.text], [["fresh"], "Found 1 sound"]);
+  list = ""; t.poke("item:clips.refresh"); t.frames(2);
+  same("an empty folder leaves the built in sounds", client.clips.mine.length, BUILTIN.length);
+  same("and says the folder is empty", ui.toast?.text, "No sounds found in the sounds folder");
+  check("the empty folder is logged", F.logs.some(l => l.includes("no sounds found in the sounds folder")));
+  list = "libpaste-sound-0.wav|tone\n"; t.poke("item:clips.refresh"); t.frames(2);
+  client.clips.press("tone", Date.now());
+  for (let i = 0; i < 120 && g.mic.SourceType !== 1; i++) t.frames(1);
+  check("the tone plays through the voice", g.mic.SourceType === 1 && client.clips.playing === "tone");
+  const clipBefore = g.mic.AudioClip, fixed = g.restarts.n;
+  t.poke("item:clips.fixmic"); t.frames(2);
+  same("fix microphone during playback keeps the sound", [g.restarts.n - fixed, client.clips.playing, g.mic.SourceType, g.mic.AudioClip === clipBefore, g.mic.LoopAudioClip], [1, "tone", 1, true, false]);
+  const again = g.restarts.n;
+  t.poke("item:clips.fixmic"); t.poke("item:clips.fixmic"); t.frames(2);
+  check("pressing fix microphone again is safe", g.restarts.n - again >= 2 && client.clips.playing === "tone" && g.mic.SourceType === 1);
+  t.poke("item:clips.refresh"); t.frames(2);
+  same("refresh while playing stops cleanly", [client.clips.playing, usual()], [null, [2, true, true, true]]);
+  quiet(t); client.stop();
+}
+if (turn()) {
+  // Fix Microphone keeps the mute and push to talk settings.
+  const t = boot({}), { g, client, ui } = t, mic = g.mic, state = () => [mic.SourceType, mic.AudioClip === "old", mic.LoopAudioClip, mic.TransmitEnabled];
+  t.frames(40); PRIVATE(g); t.open(); t.page("item:page.Soundboard"); t.frames(5);
+  const n = g.restarts.n; t.poke("item:clips.fixmic"); t.frames(2);
+  same("fix microphone restarts the recorder", [g.restarts.n - n, state(), ui.toast?.text], [1, [2, true, true, true], "Microphone restarted"]);
+  const n2 = g.restarts.n; t.poke("item:clips.fixmic"); t.poke("item:clips.fixmic"); t.frames(2);
+  same("repeated fixes stay clean", [g.restarts.n - n2, state()], [2, [2, true, true, true]]);
+  mic.TransmitEnabled = false; const n3 = g.restarts.n; t.poke("item:clips.fixmic"); t.frames(2);
+  same("fix microphone keeps mute", [g.restarts.n - n3, state(), ui.toast?.text], [1, [2, true, true, false], "Microphone restarted (still muted)"]);
+  mic.TransmitEnabled = true;
+  check("the microphone fix is logged", F.logs.some(l => l.includes("Microphone restarted")));
+  quiet(t); client.stop();
+  const bad = boot({}, g => { F.classes.get("Photon.Voice.Unity.Recorder")!.strip("RestartRecording"); });
+  bad.frames(40); PRIVATE(bad.g); const badFix = bad.client.clips.fixMicrophone(Date.now()); bad.frames(2);
+  same("a broken recorder is told cleanly", [badFix.ok, badFix.message, bad.client.clips.playing, bad.g.mic.SourceType], [false, "This game does not let me restart the microphone", null, 2]);
+  check("the failure is logged", F.logs.some(l => l.startsWith("!") && l.includes("does not let me restart the microphone")));
 }
 if (turn()) {
   // Boards.

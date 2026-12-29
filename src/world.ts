@@ -168,6 +168,8 @@ export interface World {
   forget?(): void;
   /** Sends a sound through your own voice chat at 24000 numbers per second. Null gives your mic back. */
   speak(data: Float32Array | null, hear: boolean): "ok" | "muted" | "no";
+  /** Restarts the microphone and voice chain without touching the mute or push to talk settings. */
+  fixVoice?(): { ok: boolean; message: string };
 
   /** Every refresh rate that the headset offers to this game. */
   rates(): number[];

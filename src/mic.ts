@@ -35,6 +35,26 @@ export class Mic {
     return "ok";
   }
 
+  /** Restarts the microphone capture and voice chain without changing the mute or push to talk settings. */
+  fix(mic: Ref | null): "ok" | "no" | "error" {
+    if (!alive(mic) || !this.has) return "no";
+    const old = this.old;
+    if (old && (!alive(old.mic) || !old.mic.equals(mic))) this.stop();
+    try {
+      // A sound that is already playing stays in the voice while the recorder starts again.
+      if (this.old) {
+        set(mic, "LoopAudioClip", false);
+        set(mic, "AudioClip", this.old.mine);
+        set(mic, "SourceType", this.fileSource!);
+      }
+      this.again(mic);
+      return "ok";
+    } catch {
+      if (this.old) this.stop();
+      return "error";
+    }
+  }
+
   /** Your mic comes back no matter which part of this goes wrong. */
   stop() {
     const o = this.old;

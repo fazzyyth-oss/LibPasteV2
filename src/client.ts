@@ -22,6 +22,7 @@ import { Session } from "./session.ts";
 import { lookOf, MENU, menuNote, Peers } from "./peers.ts";
 import { DANCE, danceFor, EXTRA, extraFor, PLACE, placeFor, TAG, tagFor } from "./share.ts";
 import { Clips } from "./clips.ts";
+import { Cheats } from "./cheats.ts";
 import { Skies } from "./dome.ts";
 import { MapLight } from "./maplight.ts";
 import { readable } from "./type.ts";
@@ -84,6 +85,7 @@ export class Client {
   readonly emotes: Emotes;
   readonly skies: Skies;
   readonly clips: Clips;
+  readonly cheats: Cheats;
   readonly light: MapLight;
   private shown = false;
   readonly fun: Fun;
@@ -144,6 +146,7 @@ export class Client {
 
   constructor(private world: World, private options: Options) {
     this.s = parse(options.load());
+    this.cheats = new Cheats(this.s, world);
     this.perf = new Perf(this.s, world);
     this.perf.onRefused = hz => this.ui.say(`The headset does not want ${hz} Hz`);
     this.practice = new Practice(this.s, world, () => { this.saveAt ||= Date.now() + 700; }, (text, kind) => this.tell(text, kind, Date.now()));
@@ -152,14 +155,14 @@ export class Client {
     this.capes = new Capes(this.s, world, wardrobe);
     const skies = this.skies = new Skies(this.s, world, { read: name => files?.read(name), bytes: name => files?.bytes?.(name) }, text => this.ui.say(text));
     // The wheel works while the menu is closed so then the answer goes on the HUD.
-    const clips = this.clips = new Clips(this.s, world, { read: name => files?.read(name), bytes: name => files?.bytes?.(name) }, text => { if (this.menu.visible) this.ui.say(text); else this.hud.notify(text, "bad", Date.now()); });
+    const clips = this.clips = new Clips(this.s, world, { read: name => files?.read(name), bytes: name => files?.bytes?.(name), write: (name, text) => files?.write(name, text) }, text => { if (this.menu.visible) this.ui.say(text); else this.hud.notify(text, "bad", Date.now()); });
     this.light = new MapLight(this.s, world);
     const { perf, session, music, practice } = this, client = this;
     this.checker = new Checker(this.s, world, text => this.tell(text, "bad", Date.now(), 6000));
     const ctx = {
       home: () => this.ui.home(),
       skies: { get mine() { return skies.mine; } },
-      clips: { get mine() { return clips.mine; }, get playing() { return clips.playing; }, press: (id: string) => clips.press(id, Date.now()), title: (name: string) => clips.title(name, Date.now()), turn: () => clips.turn(Date.now()) },
+      clips: { get mine() { return clips.mine; }, get playing() { return clips.playing; }, press: (id: string) => clips.press(id, Date.now()), refresh: () => clips.refresh(Date.now()), fixMic: () => clips.fixMicrophone(Date.now()), title: (name: string) => clips.title(name, Date.now()), turn: () => clips.turn(Date.now()) },
       lidar: { get count() { return client.lidar.count; }, get on() { return client.lidar.on; }, sweep: () => client.lidar.sweep(Date.now()), clear: () => client.lidar.clear() },
       games: { get status() { return client.games.status; }, get active() { return client.games.active; }, place: (kind: Kind) => { client.games.place(kind, Date.now()); client.menu.shut(); client.hud.notify("Point at a flat spot and pull the trigger", "info", Date.now(), 4500); client.hudAt = 0; }, again: () => client.games.again(Date.now()), leave: () => client.games.leave() },
       emotes: { get now() { return client.emotes.dancing; }, play: (id: string) => { if (client.emotes.play(id, Date.now())) client.menu.shut(); }, stop: () => client.emotes.end(Date.now()) },
@@ -239,6 +242,7 @@ export class Client {
     this.gun.stop();
     this.lidar.stop();
     this.checker.clear();
+    this.cheats.stop();
     this.fun.stop();
     this.games.stop();
     this.kills.stop();
@@ -329,6 +333,7 @@ export class Client {
     if (this.part("lidar", begin, () => { this.lidar.frame(begin, this.allowed, this.players, side => this.tapping(side) || (!!this.gun.beam && side === (this.s.rightHand ? "left" : "right")), side => this.s.gun && side === (this.s.rightHand ? "left" : "right")); return true; }) !== true) this.part("lidar off", begin, () => this.lidar.stop());
     this.part("board games", begin, () => { this.games.frame(begin, this.players, this.room?.code ?? null, this.menu.visible || this.wheel.visible || this.wrist.using("left") || this.wrist.using("right")); if (this.games.beam) this.fx.beam = { ...this.games.beam, spin: 0, mark: null }; });
     this.part("visuals", begin, () => this.fx.frame(begin));
+    this.part("cheat mods", begin, () => this.cheats.frame(begin));
     if (this.part("emotes", begin, () => { this.emotes.frame(begin, this.players, this.menu.visible || this.wheel.visible); return true; }) !== true) this.part("emotes off", begin, () => this.emotes.stop());
     this.part("capes", begin, () => this.capes.frame(begin, this.players, this.menu.visible, key => this.emotes.back(key)));
     this.part("knives", begin, () => this.knives.frame(begin, this.players, this.menu.visible, this.menu.visible && !this.s.dock ? (this.s.rightHand ? "right" : "left") : null, this.wheel.visible, key => this.emotes.hides(key)));

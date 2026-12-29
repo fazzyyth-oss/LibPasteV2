@@ -73,6 +73,7 @@ export class Speaker {
   }
   /** Plays a clip for you. hush stops it early. */
   hear(clip: Ref) { attempt("hear it", () => call(this.open(), "PlayOneShot", clip, 0.6)); }
+  playClip(clip: Ref, volume = 0.85) { attempt("play clip", () => call(this.open(), "PlayOneShot", clip, volume)); }
   hush() { const box = this.source?.box; if (alive(box) && classOf(box).fn("Stop", 0)) call(box, "Stop"); }
 
   /** True when it plays. */

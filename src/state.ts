@@ -37,7 +37,7 @@ export const DEFAULTS = {
   /** Dances. The wheel opens with a click of the stick. */
   emotes: true, emoteStick: 0, emoteSound: true, emoteOthers: true,
   /** Magic 8 Ball is ball8. */
-  boop: false, ball8: false,
+  boop: false, ball8: false, tagAwp: false, tagAwpMode: 0,
   /** What you hear when you tag someone and who tagged whom. */
   tagSound: false, tagSoundKind: 0, killFeed: false,
   /** Who plays against you and how your boards look. table.ts reads them. */
@@ -54,6 +54,10 @@ export const DEFAULTS = {
   /** Soundboard. */
   clipPower: 1, clipHear: true,
   boards: false, boardText: "LIBPASTE ON TOP",
+  /** Client-side extras on the CheatMods page. */
+  cmFly: false, cmFlyMode: 0, cmNoclip: false, cmArms: 0, cmSpeed: false, cmGravity: 0,
+  cmUpDown: false, cmDash: false, cmIronMan: false, cmNoFreeze: false, cmSlide: false,
+  cmTracers: false, cmEsp: false,
 
   ...(Object.fromEntries(FX.map(f => [f, false])) as Record<(typeof FX)[number], boolean>),
   ...(Object.fromEntries(PRACTICE.map(f => [f, false])) as Record<(typeof PRACTICE)[number], boolean>),
@@ -108,6 +112,7 @@ export const CHOICES: Record<Choice, readonly string[]> = {
   boardSize: ["Small", "Normal", "Big"],
   boardLook: ["Wood", "Theme"],
   clipPower: ["Quiet", "Normal"],
+  tagAwpMode: ["TagAWP", "TagAWPvoice"],
   lidarColor: ["Distance", "Theme", "Height", "White"],
   lidarDots: ["10000", "20000", "40000"],
   lidarSize: ["Small", "Normal", "Big"],
@@ -129,6 +134,9 @@ export const CHOICES: Record<Choice, readonly string[]> = {
   fpsLimit: ["Off", "60", "72", "80", "90"],
   resolution: ["Game", "60%", "80%", "120%", "140%"],
   breaks: ["Off", "30 min", "1 hour", "2 hours"],
+  cmFlyMode: ["A Button", "Trigger", "Hand"],
+  cmArms: ["Off", "Legit", "Long"],
+  cmGravity: ["Off", "Low", "Zero", "High"],
   skin: ["Classic", "Clean", "Bold", "Blocky", "Terminal", "Galaxy", "Synthwave", "Hearts", "Bubbles"],
 };
 

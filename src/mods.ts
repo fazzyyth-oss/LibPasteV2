@@ -47,7 +47,7 @@ export interface Context {
   /** Goes back to the first page. */
   home(): void;
   /** The soundboard. */
-  clips: { readonly mine: readonly { id: string; name: string }[]; readonly playing: string | null; press(id: string): void; title(name: string): string; turn(): number };
+  clips: { readonly mine: readonly { id: string; name: string }[]; readonly playing: string | null; press(id: string): void; refresh(): void; fixMic(): void; title(name: string): string; turn(): number };
   skies: { readonly mine: readonly { id: string; name: string }[] };
   /** Everything that the checker found out about someone. Null when it did not look yet. */
   check(key: string): Report | null;
@@ -318,6 +318,8 @@ export function createPages(ctx: Context): { pages: Record<string, Page>; groups
       items: () => [
         mod("fun.boop", "Boop", "boop", "Touch someone's nose", { ready: () => world.can("players") }),
         mod("fun.ball", "Magic 8 Ball", "ball8", "Hold grip on your menu hand and shake it"),
+        mod("fun.tagawp", "TagAWP", "tagAwp", "Plays the AWP shot when you tag another player"),
+        choice("fun.tagawpmode", "mode", "tagAwpMode", "TagAWP plays only for you. TagAWPvoice sends it through your voice chat"),
         mod("fun.tagsound", "Tag Sound", "tagSound", "Only you hear it when you tag someone", { ready: () => world.can("tagged") && world.can("players") && world.can("sounds") }),
         choice("fun.tagkind", "Sound", "tagSoundKind", "Press to hear the next one", { ready: () => world.can("sounds"), act: () => kind(1), less: () => kind(-1) }),
         mod("fun.feed", "Kill Feed", "killFeed", () => (ctx.practice() ? "Who tagged who" : "Your own tags and everyone else in private rooms"), { ready: () => world.can("tagged") && world.can("players") }),
@@ -390,15 +392,17 @@ export function createPages(ctx: Context): { pages: Record<string, Page>; groups
       },
     },
     Soundboard: {
-      icon: icon.TALK, tip: "Friends hear these in private rooms",
+      icon: icon.TALK, tip: "Plays through your voice chat in any room",
       watch: () => `${ctx.clips.mine.map(m => m.id).join("|")}/${ctx.clips.playing}/${ctx.clips.turn()}`,
       items: () => {
         const ready = () => world.can("soundboard");
         return [
-          ...ctx.clips.mine.map((m): Item => ({ id: `clip.${m.id}`, label: () => ctx.clips.title(m.name), tip: "Press again to stop it", on: () => ctx.clips.playing === m.id, act: () => ctx.clips.press(m.id), side: () => (ctx.practice() ? "" : "Private"), ready })),
+          { id: "clips.refresh", label: "Refresh Sounds", tip: "Look in the sounds folder again and reload the sound buttons", act: () => ctx.clips.refresh() },
+          { id: "clips.fixmic", label: "Fix Microphone", tip: "Restarts the microphone and voice chat if a sound stopped going through", act: () => ctx.clips.fixMic() },
+          ...ctx.clips.mine.map((m): Item => ({ id: `clip.${m.id}`, label: () => ctx.clips.title(m.name), tip: "Press again to stop it", on: () => ctx.clips.playing === m.id, act: () => ctx.clips.press(m.id), ready })),
           choice("clips.power", "Clip Volume", "clipPower", "Loud files always get turned down", { ready }),
           flag("clips.hear", "Hear It Too", "clipHear", "Also plays it on your own headset", { ready }),
-          { id: "clips.own", label: "Add Your Own", tip: "MP3 and WAV files go in the sounds folder", act: () => ctx.say("Put MP3 or WAV files in the sounds folder and start again") },
+          { id: "clips.own", label: "Add Your Own", tip: "MP3 and WAV files go in the sounds folder, then press Refresh Sounds", act: () => ctx.say("Put MP3 or WAV files in the sounds folder, then press Refresh Sounds") },
         ];
       },
     },
@@ -705,6 +709,24 @@ export function createPages(ctx: Context): { pages: Record<string, Page>; groups
         info("info.unity", "Unity", () => ctx.about().unity),
       ],
     },
+    CheatMods: {
+      icon: icon.TARGET, tip: "Client-side movement and visual mods",
+      items: () => [
+        mod("cm.fly", "Fly", "cmFly", "Hold the button chosen in Fly Mode to move through the air"),
+        choice("cm.flyMode", "Fly Mode", "cmFlyMode", "A Button, Trigger or Hand direction"),
+        mod("cm.noclip", "Noclip", "cmNoclip", "Hold the right trigger to pass through walls"),
+        choice("cm.arms", "Long Arms", "cmArms", "Off, Legit 1.08x or Long 1.25x"),
+        mod("cm.speed", "Speed Boost", "cmSpeed", "Higher jump speed and 1.5x jump multiplier"),
+        choice("cm.gravity", "Gravity", "cmGravity", "Low, Zero or High gravity"),
+        mod("cm.updown", "Up And Down", "cmUpDown", "Hold right trigger to go up and grip to go down"),
+        mod("cm.dash", "Dash", "cmDash", "Press A to fling yourself forward"),
+        mod("cm.ironman", "Iron Man", "cmIronMan", "Hold left or right A to push sideways"),
+        mod("cm.nofreeze", "No Tag Freeze", "cmNoFreeze", "Keeps you moving while you are tagged"),
+        mod("cm.slide", "Slide Control", "cmSlide", "Perfect control on ice"),
+        mod("cm.tracers", "Player Tracers", "cmTracers", "Lines from your hand to every player"),
+        mod("cm.esp", "Player ESP", "cmEsp", "Draws boxes around every player"),
+      ],
+    },
   };
   const groups: Group[] = [
     { name: "Players", icon: icon.PEOPLE, tip: "Everything about the people around you", pages: ["Nametags", "Players", "Checker", "Friends", "Emojis", "Room", "Codes"] },
@@ -714,7 +736,7 @@ export function createPages(ctx: Context): { pages: Record<string, Page>; groups
     { name: "Practice", icon: icon.TARGET, tip: "Get better at the game", pages: ["Practice", "Session"] },
     { name: "HUD and FPS", icon: icon.GAUGE, tip: "Info in your view and a smoother game", pages: ["HUD", "Performance"] },
     { name: "My Mods", icon: icon.STAR, tip: "Your favorites and what is on right now", pages: ["Favorites", "Enabled", "Recent", "Profiles"] },
-    { name: "Settings", icon: icon.GEAR, tip: "Make it yours", pages: ["Settings", "Themes", "Skins", "Info"] },
+    { name: "Settings", icon: icon.GEAR, tip: "Make it yours", pages: ["Settings", "Themes", "Skins", "Info", "CheatMods"] },
   ];
   return { pages, groups };
 }

@@ -33,12 +33,55 @@ cover() { # NUMBER FILE
   CLASSPATH="$WORK/cover.dex" $low app_process /system/bin gg.libpaste.cover.Cover "$1" "$2" >"$WORK/cover.log" 2>&1 </dev/null
 }
 
+# Your own files. Every PNG and JPG in the folder or every MP3 and WAV for the soundboard goes to the game under a plain name next to a list with the real names.
+pictures() { # FOLDER NAME MAX
+  FOUND=0
+  for g in "/data/media/0/Android/data/$PKG/files" "/storage/emulated/0/Android/data/$PKG/files" ""; do [ -d "$g" ] && break; done
+  [ -n "$g" ] || return 0
+  # Old ones go first so nothing ever gets written through a link.
+  rm -f "$g"/libpaste-"$2"-*.png "$g"/libpaste-"$2"-*.jpg "$g"/libpaste-"$2"-*.mp3 "$g"/libpaste-"$2"-*.wav "$g/libpaste-$1.txt"
+  own=$(stat -c %u:%g "$g" 2>/dev/null)
+  n=0
+  for f in "$DIR/$1"/*; do
+    case "$f" in *.[pP][nN][gG]) e=png ;; *.[jJ][pP][gG]|*.[jJ][pP][eE][gG]) e=jpg ;; *.[mM][pP]3) e=mp3 ;; *.[wW][aA][vV]) e=wav ;; *) continue ;; esac
+    case "$2$e" in soundmp3|soundwav|capepng|capejpg|skypng|skyjpg) ;; *) continue ;; esac
+    [ -f "$f" ] && [ ! -L "$f" ] && [ $n -lt "$3" ] || continue
+    limit=12000000; [ "$2" = sound ] && limit=100000000
+    [ "$(stat -c %s "$f" 2>/dev/null || echo 0)" -le "$limit" ] || { say "${f##*/} is too big for a $2."; continue; }
+    cp "$f" "$g/libpaste-$2-$n.$e" 2>/dev/null || continue
+    name=${f##*/}
+    printf '%s|%s\n' "libpaste-$2-$n.$e" "$(printf '%s' "${name%.*}" | tr '\n|' '  ')" >>"$g/libpaste-$1.txt"
+    n=$((n + 1))
+  done
+  FOUND=$n
+  [ $n = 0 ] && return 0
+  chmod 664 "$g/libpaste-$1.txt" "$g/libpaste-$2-"* 2>/dev/null
+  [ -n "$own" ] && chown "$own" "$g/libpaste-$1.txt" "$g/libpaste-$2-"* 2>/dev/null
+  say "Found $n of your own $1."
+}
+
 # Runs next to the menu for the Music Player. It asks Android what is playing and hands the answer to the menu.
 # The menu writes a number that goes up while it wants to know and the number of the last button press and its name. The last number goes up when it wants a picture.
 # Only the three names below ever do something no matter what else is in that file.
+# It also rescans the sounds folder when the Soundboard asks for it through libpaste-sounds.cmd.
 music() {
-  pkg=$1; game=$2; inj=$3; last=; ran=; still=0; turn=0; got=0; art=
+  pkg=$1; game=$2; inj=$3; last=; ran=; still=0; turn=0; got=0; art=; slast=
   while kill -0 "$game" 2>/dev/null && kill -0 "$inj" 2>/dev/null; do
+    sbeat=; sdir=
+    for d in "/data/media/0/Android/data/$pkg/files" "/storage/emulated/0/Android/data/$pkg/files" "/data/data/$pkg/files"; do
+      [ -f "$d/libpaste-sounds.cmd" ] && { read -r sbeat <"$d/libpaste-sounds.cmd"; sdir=$d; break; }
+    done 2>/dev/null
+    case "$sbeat" in
+      ''|*[!0-9]*) ;;
+      *)
+        if [ "$sbeat" != "$slast" ]; then
+          slast=$sbeat
+          PKG=$pkg
+          pictures sounds sound 20 >/dev/null 2>&1
+          printf '%s %s\n' "$sbeat" "${FOUND:-0}" >"$sdir/libpaste-sounds-status.txt" 2>/dev/null
+        fi
+        ;;
+    esac
     beat=; id=; word=; want=
     for d in "/data/media/0/Android/data/$pkg/files" "/storage/emulated/0/Android/data/$pkg/files" "/data/data/$pkg/files"; do
       [ -f "$d/libpaste-music.cmd" ] && { read -r beat id word want <"$d/libpaste-music.cmd"; break; }
@@ -129,29 +172,6 @@ if [ -z "$PID" ]; then
   sleep 8
 fi
 
-# Your own files. Every PNG and JPG in the folder or every MP3 and WAV for the soundboard goes to the game under a plain name next to a list with the real names.
-pictures() { # FOLDER NAME MAX
-  for g in "/data/media/0/Android/data/$PKG/files" "/storage/emulated/0/Android/data/$PKG/files" ""; do [ -d "$g" ] && break; done
-  [ -n "$g" ] || return 0
-  # Old ones go first so nothing ever gets written through a link.
-  rm -f "$g"/libpaste-"$2"-*.png "$g"/libpaste-"$2"-*.jpg "$g"/libpaste-"$2"-*.mp3 "$g"/libpaste-"$2"-*.wav "$g/libpaste-$1.txt"
-  own=$(stat -c %u:%g "$g" 2>/dev/null)
-  n=0
-  for f in "$DIR/$1"/*; do
-    case "$f" in *.[pP][nN][gG]) e=png ;; *.[jJ][pP][gG]|*.[jJ][pP][eE][gG]) e=jpg ;; *.[mM][pP]3) e=mp3 ;; *.[wW][aA][vV]) e=wav ;; *) continue ;; esac
-    case "$2$e" in soundmp3|soundwav|capepng|capejpg|skypng|skyjpg) ;; *) continue ;; esac
-    [ -f "$f" ] && [ ! -L "$f" ] && [ $n -lt "$3" ] || continue
-    [ "$(stat -c %s "$f" 2>/dev/null || echo 0)" -le 12000000 ] || { say "${f##*/} is too big for a $2."; continue; }
-    cp "$f" "$g/libpaste-$2-$n.$e" 2>/dev/null || continue
-    name=${f##*/}
-    printf '%s|%s\n' "libpaste-$2-$n.$e" "$(printf '%s' "${name%.*}" | tr '\n|' '  ')" >>"$g/libpaste-$1.txt"
-    n=$((n + 1))
-  done
-  [ $n = 0 ] && return 0
-  chmod 664 "$g/libpaste-$1.txt" "$g/libpaste-$2-"* 2>/dev/null
-  [ -n "$own" ] && chown "$own" "$g/libpaste-$1.txt" "$g/libpaste-$2-"* 2>/dev/null
-  say "Found $n of your own $1."
-}
 [ "$MODE" = check ] || { pictures capes cape 20; pictures skies sky 12; pictures sounds sound 20; }
 
 # The settings have to be there before the menu comes so a tiny script goes first. The menu starts without them when that does not work.

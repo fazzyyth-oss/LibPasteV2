@@ -1,5 +1,5 @@
 import { BUILTIN } from "./builtin.ts";
-import { attempt } from "./il2.ts";
+import { attempt, log } from "./il2.ts";
 import { fromBase64 } from "./png.ts";
 import { Mp3 } from "./mp3.ts";
 import type { Settings } from "./state.ts";
@@ -7,10 +7,10 @@ import { readable } from "./type.ts";
 import type { World } from "./world.ts";
 
 /** What every sound gets turned into. */
-export const RATE = 24000, LONGEST = 10, MAX_CLIPS = 20;
-const LIST = "libpaste-sounds.txt", MAX_BYTES = 12e6, KEEP = 6, WIDEST = 20;
+export const RATE = 24000, LONGEST = 600, MAX_CLIPS = 20;
+const LIST = "libpaste-sounds.txt", CMD = "libpaste-sounds.cmd", STATUS = "libpaste-sounds-status.txt", MAX_BYTES = 100e6, KEEP = 3, WIDEST = 20, REFRESH_WAIT = 5000;
 /** Quiet time after every clip in milliseconds. */
-export const PAUSE = 3000;
+export const PAUSE = 0;
 /** The loudest that a third of a second of any clip may be. Loud files get turned down to this. */
 const LOUDEST = [0.05, 0.1], PEAK = 0.7, PIECE = 4000;
 
@@ -67,7 +67,7 @@ export interface Clip { id: string; name: string; file: string; /** Comes with t
 const OURS: Clip[] = BUILTIN.map(([name, data]) => ({ id: name, name, file: "", data }));
 type Job = { clip: Clip; mp3: Mp3 | null; raw: Raw | null; work: Generator<void, Float32Array> | null; key: string };
 
-/** Your own short sounds through your own voice chat. Only in private rooms and with a pause after each of them. */
+/** Your own sounds through your own voice chat in any room. */
 export class Clips {
   mine: Clip[] = OURS;
   private readAt = -1e9;
@@ -77,8 +77,10 @@ export class Clips {
   private now: { id: string; end: number } | null = null;
   private next = 0;
   private checkAt = 0;
+  private refreshBeat = 0;
+  private refreshPending: { beat: number; at: number } | null = null;
 
-  constructor(private s: Settings, private world: World, private shelf: { read(name: string): string | undefined; bytes?(name: string): Uint8Array | undefined }, private tell: (text: string) => void) {}
+  constructor(private s: Settings, private world: World, private shelf: { read(name: string): string | undefined; bytes?(name: string): Uint8Array | undefined; write?(name: string, text: string): void }, private tell: (text: string) => void) {}
 
   /** The one that plays or gets ready right now. */
   get playing(): string | null { return this.now?.id ?? this.job?.clip.id ?? null; }
@@ -87,17 +89,55 @@ export class Clips {
   look(now: number) {
     this.seenAt = now;
     if (now - this.readAt < 10000) return;
+    this.scan(now);
+  }
+
+  private scan(now: number): number {
     this.readAt = now;
-    const out: Clip[] = [...OURS], used = new Set(OURS.map(c => c.name));
-    for (const line of (this.shelf.read(LIST) ?? "").split("\n").slice(0, MAX_CLIPS)) {
+    const out: Clip[] = [...OURS], used = new Set(OURS.map(c => c.name)), files = new Set<string>();
+    let text = "", own = 0;
+    try { text = this.shelf.read(LIST) ?? ""; } catch (e: any) { log(`! soundboard: could not read the sounds list: ${e?.message ?? e}`); }
+    for (const line of text.split("\n").slice(0, MAX_CLIPS)) {
       const m = /^(libpaste-sound-\d{1,2}\.(?:mp3|wav))\|(.+)$/.exec(line.trim());
-      if (!m) continue;
+      if (!m || files.has(m[1])) continue;
+      files.add(m[1]);
       let name = readable(m[2].replace(/[_|]+/g, " ")).trim().slice(0, 20) || "My Sound";
       while (used.has(name)) name += "+";
       used.add(name);
       out.push({ id: name, name, file: m[1] });
+      own++;
     }
     this.mine = out;
+    return own;
+  }
+
+  /** Scans the sounds folder again and rebuilds the sound buttons without restarting the game. */
+  refresh(now: number) {
+    this.stop(now);
+    this.ready.clear();
+    this.refreshPending = null;
+    this.seenAt = now;
+    const own = this.scan(now);
+    this.sayCount(own);
+    if (this.shelf.write) {
+      const beat = ++this.refreshBeat;
+      try { this.shelf.write(STATUS, "0 0\n"); } catch { /* the helper writes the answer anyway */ }
+      try { this.shelf.write(CMD, `${beat}\n`); this.refreshPending = { beat, at: now }; } catch (e: any) { log(`! soundboard: could not ask for a refresh: ${e?.message ?? e}`); }
+    }
+  }
+
+  private sayCount(own: number) {
+    this.tell(own ? `Found ${own} sound${own === 1 ? "" : "s"}` : "No sounds found in the sounds folder");
+    log(own ? `soundboard: found ${own} own sounds` : "soundboard: no sounds found in the sounds folder");
+  }
+
+  /** Restarts the microphone and voice chain if soundboard audio stopped going into the voice chat. */
+  fixMicrophone(now: number) {
+    const result = this.world.fixVoice?.() ?? { ok: false, message: "This game does not let me restart the microphone" };
+    if (!result.ok && this.now) this.stop(now);
+    if (result.ok) log(`soundboard: ${result.message}`); else log(`! soundboard: ${result.message}`);
+    this.tell(result.message);
+    return result;
   }
 
   /** Goes up while a name has to change on the open page. */
@@ -112,13 +152,13 @@ export class Clips {
   }
 
   /** Not being sure counts as no. */
-  private get allowed() { return attempt("soundboard room", () => this.world.room()?.priv === true) === true; }
+  private get allowed() { return attempt("soundboard room", () => this.world.room() !== null) === true; }
 
   /** Plays it or stops it when it is already on. */
   press(id: string, now: number) {
     const was = this.playing;
     if (was) { this.stop(now); if (was === id) return; }
-    const why = !this.world.can("soundboard") ? "This version of the game does not let me" : !this.allowed ? "Only works in private rooms" : now < this.next ? `Wait ${Math.ceil((this.next - now) / 1000)} more seconds` : null;
+    const why = !this.world.can("soundboard") ? "This version of the game does not let me" : !this.allowed ? "Join a room first" : now < this.next ? `Wait ${Math.ceil((this.next - now) / 1000)} more seconds` : null;
     if (why) return this.tell(why);
     this.look(now);
     const clip = this.mine.find(c => c.id === id);
@@ -141,6 +181,17 @@ export class Clips {
   }
 
   frame(now: number) {
+    if (this.refreshPending) {
+      const p = this.refreshPending;
+      let status = "";
+      try { status = this.shelf.read(STATUS) ?? ""; } catch { /* the helper may not have written it yet */ }
+      const m = /^(\d+)\s+(\d+)/.exec(status.trim());
+      if (m && Number(m[1]) === p.beat) {
+        this.refreshPending = null;
+        this.ready.clear();
+        this.sayCount(this.scan(now));
+      } else if (now - p.at > REFRESH_WAIT) this.refreshPending = null;
+    }
     if (this.now) {
       if (now >= this.now.end) this.stop(now);
       else if (now >= this.checkAt) { this.checkAt = now + 100; if (!this.allowed) this.stop(now); }

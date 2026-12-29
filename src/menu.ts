@@ -8,6 +8,7 @@ import type { Settings } from "./state.ts";
 import type { Note } from "./crystal.ts";
 import { H, Poke, Ui } from "./ui.ts";
 import { Layer } from "./unity.ts";
+import { HANDLE, onHandle } from "./wide.ts";
 import { other, type Pose, type Side, type World } from "./world.ts";
 
 /** Meters per menu unit. */
@@ -29,6 +30,8 @@ const part = (t: number, from: number, to: number) => Math.max(0, Math.min(1, (t
 type Layers = Record<"side" | "plate" | "fill" | "rings" | "live" | "dot" | "dot2" | "leftLine" | "rightLine", Layer>;
 /** near is where the ball of this hand is while it is close enough to touch the menu. */
 interface Pointer { aim: V3 | null; held: boolean; at: number; hit: [x: number, y: number] | null; tip: V3; far: number; near: [x: number, y: number] | null; poke: Poke }
+/** A hand or its laser holding the bottom grip. Everything is kept from the moment it took hold. */
+interface Drag { side: Side; touch: boolean; hand: V3; point: V3; ray: number; head: Pose | null; pos: V3; rot: Quat; grow: number }
 
 /** Puts the menu into the world and turns pokes and lasers into presses. */
 export class Menu {
@@ -85,7 +88,9 @@ export class Menu {
 
   /** True while this hand is busy with the docked menu. */
   pointing(side: Side) { return this.open && this.docked && this.busy(side); }
-  private busy(side: Side) { return !!this.pointers[side].hit || !!this.pointers[side].near; }
+  private busy(side: Side) { return this.drag?.side === side || !!this.pointers[side].hit || !!this.pointers[side].near; }
+  /** The hand holding the docked menu by its bottom bar. */
+  private drag: Drag | null = null;
 
   /** A trigger that is already down has to be let go first. */
   private pointer(): Pointer { return { aim: null, held: true, at: 0, hit: null, tip: [0, 0, 0], far: 0, near: null, poke: new Poke() }; }
@@ -164,7 +169,7 @@ export class Menu {
       this.since = now;
       this.closing = !want && s.motion;
       ui.hover(null);
-      if (want) { this.reset(); this.jump = fresh = true; this.liveAt = 0; } else ui.vanish();
+      if (want) { this.reset(); this.jump = fresh = true; this.liveAt = 0; } else { this.dropDrag(); ui.vanish(); }
       this.show(want || this.closing);
       if (s.sound) world.click(s.soundId, side, want ? "open" : "close");
     }
@@ -231,7 +236,29 @@ export class Menu {
     this.chasing = false;
     this.poke.reset();
     this.spot = null;
+    this.drag = null;
     this.pointers = { left: this.pointer(), right: this.pointer() };
+    this.clearHandle();
+  }
+
+  /** Clears the light of the grip and anything that was held. */
+  private clearHandle() {
+    if (this.ui.handleHover || this.ui.handleGrab) { this.ui.handleHover = this.ui.handleGrab = false; this.ui.stale = true; }
+  }
+
+  /** Drops a grip without leaving it somewhere new. Closing and unloading do this. */
+  private dropDrag() {
+    this.drag = null;
+    this.chasing = false;
+    this.clearHandle();
+  }
+
+  /** Lets go right where the menu is now. It stays there. */
+  private releaseDrag() {
+    if (!this.drag) return;
+    this.drag = null;
+    this.chasing = false;
+    this.spot = { pos: [...this.pos] as V3, rot: [...this.rot] as Quat, grow: this.grow };
   }
 
   /** A fingertip that goes through the menu. */
@@ -254,26 +281,70 @@ export class Menu {
   /** Both hands can point at a docked menu and press with the trigger. Up close they can also just touch it. */
   private laser(scale: number, now: number, ready: boolean) {
     const { world, layers } = this, size = world.scale(), [w, h] = this.ui.half, edge = (TOUCH.side * size) / scale;
-    let click: Side | null = null, touched: { side: Side; at: [number, number]; tip: V3 } | null = null;
+    let click: Side | null = null, touched: { side: Side; at: [number, number]; tip: V3 } | null = null, hoverHandle = false;
     for (const side of SIDES) {
       const p = this.pointers[side], down = world.squeeze(side).trigger > (p.held ? 0.35 : 0.6), line = layers![side === "left" ? "leftLine" : "rightLine"], dot = layers![side === "left" ? "dot" : "dot2"];
-      const tip = world.ball(side), local = rotate(conj(this.rot), sub(tip, this.pos)), x = local[0] / scale, y = local[1] / scale, over = Math.abs(x) < w + edge && Math.abs(y) < h + edge;
+      const tip = world.ball(side), local = rotate(conj(this.rot), sub(tip, this.pos)), x = local[0] / scale, y = local[1] / scale;
+      const over = (Math.abs(x) < w + edge && Math.abs(y) < h + edge) || (Math.abs(x) < HANDLE.w / 2 + edge && Math.abs(y - HANDLE.y) < HANDLE.h / 2 + edge);
       p.near = over && local[2] > -TOUCH.front * size && local[2] < TOUCH.back * size ? [x, y] : null;
       this.aim(p, side, scale, now);
-      // One hand never does both at once so the trigger cannot press a second button while you touch one.
+      const handle = ready && (p.near ? onHandle(p.near[0], p.near[1]) : !!p.hit && onHandle(p.hit[0], p.hit[1]));
       if (p.near) p.hit = null;
-      if (down && !p.held && p.hit && ready) click ??= side;
+      if (handle) hoverHandle = true;
+      // A trigger press on the bar grabs it instead of pressing a button.
+      if (down && !p.held && ready && !this.drag) {
+        if (handle) {
+          const hand = world.hand(side), head = world.head(), touch = !!p.near;
+          this.drag = {
+            side, touch,
+            hand: [...hand.pos] as V3,
+            point: touch ? [...hand.pos] as V3 : [...p.tip] as V3,
+            ray: p.far,
+            head: head ? { pos: [...head.pos] as V3, rot: [...head.rot] as Quat } : null,
+            pos: [...this.pos] as V3, rot: [...this.rot] as Quat, grow: this.grow,
+          };
+          this.chasing = false;
+          this.spot = { pos: [...this.pos] as V3, rot: [...this.rot] as Quat, grow: this.grow };
+        } else if (p.hit) click ??= side;
+      }
+      if (this.drag?.side === side && !down) this.releaseDrag();
       p.held = down;
-      const push = ready ? p.poke.update(x, y, local[2] / size, now) : null;
+      // One hand never does both at once so the trigger cannot press a second button while you touch one.
+      const push = ready && !this.drag ? p.poke.update(x, y, local[2] / size, now) : null;
       if (push && over) touched ??= { side, at: push, tip };
       if (p.near) { line.visible = false; this.drawBall(dot, tip, local[2]); } else this.drawLaser(p, line, dot, scale);
     }
+    if (this.drag) { this.moveDrag(); hoverHandle = true; click = null; touched = null; }
     const by = touched?.side ?? click;
     if (by) this.main = by;
     const at = (side: Side) => this.pointers[side].near ?? this.pointers[side].hit, spot = at(this.main) ?? at(other(this.main));
-    this.ui.hover(ready && spot ? spot[0] : null, spot?.[1]);
+    this.ui.hover(ready && spot && !hoverHandle && !this.drag ? spot[0] : null, spot?.[1]);
+    const hovering = hoverHandle || !!this.drag, grabbing = !!this.drag;
+    if (this.ui.handleHover !== hovering || this.ui.handleGrab !== grabbing) { this.ui.handleHover = hovering; this.ui.handleGrab = grabbing; this.ui.stale = true; }
+    if (this.drag) return;
     if (touched) this.press(this.ui.hit(...touched.at), touched.side, touched.tip);
     else if (click) { const p = this.pointers[click]; this.press(this.ui.hit(...p.hit!), click, p.tip); }
+  }
+
+  /** Keeps the docked menu in front of you and moves it freely in every direction with the hand that holds its bar. */
+  private moveDrag() {
+    const drag = this.drag; if (!drag) return;
+    const { world } = this, head = world.head(), hand = world.hand(drag.side);
+    let target = drag.pos, rot = drag.rot;
+    // The menu follows the head from where it was grabbed so it stays comfortable in front of you.
+    if (head && drag.head) {
+      const turn = qmul(head.rot, conj(drag.head.rot));
+      target = add(head.pos, rotate(turn, sub(drag.pos, drag.head.pos)));
+      rot = qmul(turn, drag.rot);
+    }
+    const aim = this.pointers[drag.side].aim;
+    const at = drag.touch || !aim ? hand.pos : add(hand.pos, times(aim, drag.ray));
+    target = add(target, sub(at, drag.point));
+    if (head) {
+      const rel = sub(target, head.pos), far = length(rel), size = world.scale();
+      if (far > 2.2 * size || far < 0.25 * size) target = add(head.pos, times(rel, Math.max(0.25 * size, Math.min(2.2 * size, far)) / (far || 1)));
+    }
+    this.spot = { pos: target, rot, grow: drag.grow };
   }
 
   /** Finds the spot on the menu that a hand points at. */
@@ -286,7 +357,7 @@ export class Menu {
     // Only from the front and not when the hand points almost along the menu.
     if (from[2] >= 0 || d[2] < 0.1 || far > REACH * size) return;
     const x = (from[0] + d[0] * far) / scale, y = (from[1] + d[1] * far) / scale, [w, h] = this.ui.half;
-    if (Math.abs(x) > w || Math.abs(y) > h) return;
+    if ((Math.abs(x) > w || Math.abs(y) > h) && !onHandle(x, y)) return;
     p.hit = [x, y];
     p.far = far;
     p.tip = add(hand.pos, times(p.aim, far));
@@ -332,7 +403,7 @@ export class Menu {
     this.at = now;
     if (this.docked) {
       if (this.s.follow && this.spot && !this.jump) this.chase(side, now);
-      const to = this.spot ??= this.dock(side), k = this.jump || (!this.s.motion && !this.chasing) ? 1 : 1 - Math.exp(-dt * (this.chasing ? 2.6 : 12));
+      const to = this.spot ??= this.dock(side), k = this.jump || (!this.s.motion && !this.chasing && !this.drag) ? 1 : 1 - Math.exp(-dt * (this.chasing ? 2.6 : 12));
       this.pos = k === 1 ? to.pos : add(this.pos, times(sub(to.pos, this.pos), k));
       this.rot = k === 1 ? to.rot : toward(this.rot, to.rot, k);
       this.grow += (to.grow - this.grow) * k;
@@ -425,6 +496,8 @@ export class Menu {
 
   /** Takes everything out of the game. */
   destroy() {
+    this.dropDrag();
+    this.spot = null;
     if (this.layers) for (const l of Object.values(this.layers)) l.destroy();
     this.layers = null;
   }

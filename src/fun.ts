@@ -5,6 +5,7 @@ import { fade, hex, Mesh2D, type Rgba } from "./mesh.ts";
 import { themeOf } from "./skins.ts";
 import type { Settings } from "./state.ts";
 import { palette } from "./theme.ts";
+import { TagAwp } from "./tagawp.ts";
 import { Layer } from "./unity.ts";
 import { other, type Player, type Side, type World } from "./world.ts";
 
@@ -37,10 +38,12 @@ export class Fun {
   private answer = -1;
   private answerAt = 0;
   private drawn = "";
+  private tagAwp: TagAwp;
 
-  constructor(private s: Settings, private world: World) {}
+  constructor(private s: Settings, private world: World) { this.tagAwp = new TagAwp(s, world); }
 
   stop() {
+    this.tagAwp.stop();
     for (const l of [...this.boops.map(b => b.layer), ...this.spare, this.ball]) l?.destroy();
     this.boops = []; this.spare = []; this.touched.clear(); this.ball = null;
     this.drop();
@@ -48,6 +51,7 @@ export class Fun {
 
   /** busy is true while the menu sits on the hand that would hold the ball. */
   frame(now: number, players: Player[], busy: boolean) {
+    this.tagAwp.frame(now);
     if (this.s.boop) this.reach(now, players); else this.touched.clear();
     if (this.boops.length) this.float(now); else if (!this.s.boop && this.spare.length) { for (const l of this.spare) l.destroy(); this.spare = []; }
     if (this.s.ball8) this.magic(now, busy); else if (this.ball) { this.ball.destroy(); this.ball = null; this.drop(); }

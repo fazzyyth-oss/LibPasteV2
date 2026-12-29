@@ -11,6 +11,9 @@ import { behind, read, type Item, type Page, type Ui } from "./ui.ts";
 
 /** Size of the wide menu that floats in the air. */
 export const WIDE_W = 1068, WIDE_H = 690;
+/** The grip bar right under the docked menu that drags it around. */
+export const HANDLE = { y: -WIDE_H / 2 - 20, w: 600, h: 10, padX: 20, padY: 8 };
+export const onHandle = (x: number, y: number) => Math.abs(x) <= HANDLE.w / 2 + HANDLE.padX && Math.abs(y - HANDLE.y) <= HANDLE.h / 2 + HANDLE.padY;
 export const CARDS = 10, CARDS_TYPING = 6;
 
 const LEFT = -WIDE_W / 2, TOP = WIDE_H / 2;
@@ -135,6 +138,8 @@ export class Wide {
       }, id);
     }
     write(m, `${ui.index + 1}  /  ${pages}`, X(899.5), Y(FOOT), 22, c.text, { bold: true, align: "center" });
+    // The drag grip right under the panel, always in the colours of the theme.
+    m.softRound(0, HANDLE.y, HANDLE.w, HANDLE.h, HANDLE.h / 2, palette(themeOf(this.s), 1).edge);
   }
 
   private button(m: Mesh2D, id: string, x: number, y: number, w: number, h: number, r: number, paint: Rgba, light = false) {
@@ -274,5 +279,9 @@ export class Wide {
       if (value) write(m, value, x! + CARD_W / 2 - 20, y, 22, c.text, { align: "right", max: CARD_W - used - 56 });
     }
     write(m, text, X(FROM + 1), Y(FOOT), 20, loud ? c.text : c.dim, { max: 470 });
+    if (ui.handleHover || ui.handleGrab) {
+      const edge = palette(themeOf(this.s), 1).edge, k = ui.handleGrab ? 1.05 : 1.025, w = HANDLE.w * k, h = HANDLE.h + (ui.handleGrab ? 4 : 2);
+      m.softRound(0, HANDLE.y, w, h, h / 2, fade(edge, ui.handleGrab ? 0.5 : 0.3));
+    }
   }
 }

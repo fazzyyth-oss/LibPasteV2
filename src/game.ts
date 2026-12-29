@@ -927,8 +927,25 @@ export class GorillaTag implements World {
   private charge: { at: number; value: number | null } | null = null;
   battery(): number | null {
     if (!this.charge || this.now - this.charge.at > 20000) {
-      const level = attempt("battery", () => cls("UnityEngine.SystemInfo")?.get("batteryLevel"));
-      this.charge = { at: this.now, value: typeof level === "number" && level >= 0 ? Math.round(level * 100) : null };
+      let value: number | null = null, files = false;
+      try { files = typeof File.readAllText === "function"; } catch { files = false; }
+      if (files) {
+        // Reads the battery straight from the kernel. Asking UnityEngine.SystemInfo has crashed the game during an Android GC.
+        for (const path of ["/sys/class/power_supply/battery/capacity", "/sys/class/power_supply/bq27z561-0/capacity", "/sys/class/power_supply/battery/uevent"]) {
+          try {
+            for (const line of File.readAllText(path).split(/\r?\n/)) {
+              const m = /^(?:POWER_SUPPLY_CAPACITY=)?(\d{1,3})$/.exec(line.trim());
+              const level = m ? Number(m[1]) : NaN;
+              if (Number.isFinite(level) && level >= 0 && level <= 100) { value = Math.round(level); break; }
+            }
+            if (value !== null) break;
+          } catch { /* not readable on this headset */ }
+        }
+      } else {
+        const level = attempt("battery", () => cls("UnityEngine.SystemInfo")?.get("batteryLevel"));
+        value = typeof level === "number" && level >= 0 ? Math.round(level * 100) : null;
+      }
+      this.charge = { at: this.now, value };
     }
     return this.charge.value;
   }
@@ -964,6 +981,17 @@ export class GorillaTag implements World {
     if (!data) { this.mic.stop(); return "ok"; }
     const net = this.net(), own = net && this.inRoom() ? get(net, "LocalRecorder", "localRecorder") : null, mic = alive(own) ? own : this.tagger && this.inRoom() ? get(this.tagger, "myRecorder") : null;
     return this.mic.play(mic ?? null, data, hear);
+  }
+  fixVoice() {
+    const net = this.net(), own = net && this.inRoom() ? get(net, "LocalRecorder", "localRecorder") : null;
+    const mic = alive(own) ? own : this.tagger && this.inRoom() ? get(this.tagger, "myRecorder") : null;
+    if (!alive(mic)) { this.mic.stop(); return { ok: false, message: "No microphone found. Join a room first" }; }
+    const answer = this.mic.fix(mic);
+    if (answer === "ok") {
+      const muted = get(mic, "TransmitEnabled", "transmitEnabled") === false;
+      return { ok: true, message: muted ? "Microphone restarted (still muted)" : "Microphone restarted" };
+    }
+    return { ok: false, message: answer === "no" ? "This game does not let me restart the microphone" : "Could not restart the microphone" };
   }
   rates() { return this.screen.rates(); }
   rate() { return this.screen.rate(); }
