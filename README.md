@@ -67,5 +67,5 @@ Build it with `npm install` and `npm run build`. Test it with `npm test`.
 ## The app
 
 LibPaste.apk has everything inside. Install it and allow it in SukiSU under Superuser. Then press Launch Gorilla Tag.
-Auto Update at the bottom right checks the public GitHub releases of `fazzyyth-oss/LibPasteV2` and finds a newer build by itself. Press Update Now to download and install it; same signature and a higher versionCode are checked first.
+The version at the bottom right opens a small window that shows the installed version and Check for Updates. When a newer build is on the public GitHub releases of `fazzyyth-oss/LibPasteV2`, a banner at the top says Update available with a chime; tap it to download and install. Same signature and a higher versionCode are checked first.
 It puts the files in Download and never touches your capes or your settings. An update with another key needs the old app removed first.

@@ -45,7 +45,14 @@ jobs:
         run: |
           [ -n "$KEY" ] || { echo "::error::The secret LIBPASTE_KEY is missing. Add it under Settings and Secrets and variables and Actions."; exit 1; }
           printf '%s' "$KEY" | base64 -d > apk/key.jks
-      - run: bash tools/dev.sh ${{ github.run_number }} "$ANDROID_HOME/platforms/android-34/android.jar"
+      - name: Pick dev number
+        id: dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName -q '.[].tagName' | sed -n 's/^build-[0-9]*\([0-9]\{4\}\)$/\1/p' | sort -n | tail -n 1)
+          echo "num=$(( 10#${last:-0} + 1 ))" >> "$GITHUB_OUTPUT"
+      - run: bash tools/dev.sh ${{ steps.dev.outputs.num }} "$ANDROID_HOME/platforms/android-34/android.jar"
       - name: Check the key
         run: apksigner verify --print-certs --min-sdk-version 29 out/LibPaste.apk | grep -q 679aa51281662e04adfc2e962cbe5f8189aee31c072d5fc4d27d44d235c4df02
       - name: Release

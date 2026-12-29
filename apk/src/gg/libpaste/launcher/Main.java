@@ -6,15 +6,21 @@ import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.OvershootInterpolator;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.io.BufferedReader;
@@ -34,17 +40,23 @@ public class Main extends Activity {
     static final String UPDATE_REPO = "https://api.github.com/repos/fazzyyth-oss/LibPasteV2";
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private TextView launch, stop, log, update, title, detail;
+    private TextView launch, stop, log, update, title, detail, banner;
+    private FrameLayout root;
     private File pack, status;
     private Updater updater;
     /** The newer build that was found. */
     private Updater.Build found;
+    private String versionName = "";
     private boolean shown, busy;
     /** While this is true the text on screen comes from the status file. */
     private boolean following;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        try {
+            String name = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            versionName = name == null ? "" : name;
+        } catch (Exception ignored) { }
         pack = new File(getFilesDir(), "pack");
         status = new File(pack, "status.txt");
         updater = new Updater(UPDATE_REPO);
@@ -127,11 +139,85 @@ public class Main extends Activity {
 
     // ---- auto update through GitHub releases
 
-    private void label() { update.setText(found != null ? "Update Now" : "Auto Update"); }
+    private void label() {
+        update.setText("Version " + versionName);
+        update.setContentDescription("Installed version " + versionName + ". Auto update");
+    }
 
+    /** The version at the bottom right opens a small window above it. */
     private void pressUpdate() {
         if (busy) return;
-        if (found == null) check(false); else install();
+        showUpdatePopup();
+    }
+
+    private void showUpdatePopup() {
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(shape(CARD, 0xff34343f, 16));
+        box.setPadding(dp(18), dp(14), dp(18), dp(16));
+        box.addView(text("Installed version", 13, SOFT, false));
+        TextView ver = text(versionName, 18, TEXT, true);
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        vlp.topMargin = dp(2);
+        box.addView(ver, vlp);
+        final boolean has = found != null;
+        TextView act = button(has ? "Update Now" : "Check for Updates", 15, has ? EDGE : 0xff24242f, has ? 0 : 0xff4a4a58, has ? 0xff1a0a12 : TEXT, new View.OnClickListener() {
+            @Override public void onClick(View v) { }
+        });
+        act.setPadding(dp(18), dp(10), dp(18), dp(10));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        alp.topMargin = dp(12);
+        box.addView(act, alp);
+        box.measure(View.MeasureSpec.makeMeasureSpec(dp(320), View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int pw = Math.max(dp(230), box.getMeasuredWidth()), ph = box.getMeasuredHeight();
+        final PopupWindow popup = new PopupWindow(box, pw, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        popup.setBackgroundDrawable(new ColorDrawable(0x00000000));
+        popup.setOutsideTouchable(true);
+        popup.setTouchable(true);
+        popup.setElevation(dp(12));
+        act.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                popup.dismiss();
+                if (has) install(); else check(false);
+            }
+        });
+        int[] at = new int[2], base = new int[2];
+        update.getLocationOnScreen(at);
+        root.getLocationOnScreen(base);
+        int x = Math.max(dp(8), at[0] - base[0] + update.getWidth() - pw);
+        int y = Math.max(dp(8), at[1] - base[1] - ph - dp(8));
+        popup.showAtLocation(root, Gravity.TOP | Gravity.START, x, y);
+    }
+
+    private void showUpdateBanner(Updater.Build build) {
+        if (banner == null) return;
+        banner.setText("Update available: " + build.name);
+        banner.animate().cancel();
+        banner.setVisibility(View.VISIBLE);
+        banner.setAlpha(0f);
+        banner.setTranslationY(-dp(120));
+        banner.animate().alpha(1f).translationY(0f).setDuration(450).setInterpolator(new OvershootInterpolator(1.25f)).start();
+        playUpdateSound();
+    }
+
+    private void hideUpdateBanner() {
+        if (banner == null) return;
+        banner.animate().cancel();
+        banner.setVisibility(View.GONE);
+        banner.setAlpha(0f);
+    }
+
+    private void playUpdateSound() {
+        try {
+            int id = getResources().getIdentifier("update_ding", "raw", getPackageName());
+            if (id == 0) return;
+            final MediaPlayer player = MediaPlayer.create(this, id);
+            if (player == null) return;
+            player.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override public void onCompletion(MediaPlayer mp) { mp.release(); }
+            });
+            player.start();
+        } catch (Exception ignored) { }
     }
 
     /** At the start it only speaks up when there is something to tell. */
@@ -151,10 +237,16 @@ public class Main extends Activity {
                     @Override public void run() {
                         if (quiet && busy) return;
                         if (!quiet) busy(false);
-                        found = build;
                         if (problem != null) { if (!quiet) say("Auto Update", "GitHub could not be reached. Is your internet on?\n\n" + problem.getMessage(), BAD); }
-                        else if (build != null) say(build.name + " is ready", (build.notes.isEmpty() ? "" : build.notes + "\n\n") + "Press Update Now. Your settings and capes stay.", SOFT);
-                        else if (!quiet) say("All good", "You already have the newest version.", SOFT);
+                        else if (build != null) {
+                            found = build;
+                            say(build.name + " is ready", (build.notes.isEmpty() ? "" : build.notes + "\n\n") + "Tap the banner at the top to install it. Your settings and capes stay.", SOFT);
+                            showUpdateBanner(build);
+                        } else if (!quiet) {
+                            found = null;
+                            hideUpdateBanner();
+                            say("All good", "You already have the newest version.", SOFT);
+                        }
                         label();
                     }
                 });
@@ -293,9 +385,7 @@ public class Main extends Activity {
         page.setPadding(dp(36), dp(28), dp(36), dp(28));
 
         page.addView(text("LibPaste Client V2", 30, TEXT, true), box(full, wrap, 0, 0));
-        String version = "";
-        try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
-        page.addView(text("Build Version " + version, 15, SOFT, false), box(full, wrap, 0, dp(2)));
+        page.addView(text("Build Version " + versionName, 15, SOFT, false), box(full, wrap, 0, dp(2)));
 
         page.addView(text("This is NOT a cheat menu. It has no fly or speed or long arms. If you only downloaded it for an unfair advantage you can uninstall it now.", 15, EDGE, false), box(full, wrap, 0, dp(12)));
 
@@ -325,7 +415,7 @@ public class Main extends Activity {
         card.addView(scroll, box(full, 0, 1, dp(8)));
         page.addView(card, box(full, 0, 1, dp(18)));
 
-        update = button("Auto Update", 15, CARD, 0xff34343f, TEXT, new View.OnClickListener() { @Override public void onClick(View v) { pressUpdate(); } });
+        update = button("", 15, CARD, 0xff34343f, TEXT, new View.OnClickListener() { @Override public void onClick(View v) { pressUpdate(); } });
         update.setPadding(dp(20), 0, dp(20), 0);
         label();
         LinearLayout footer = new LinearLayout(this);
@@ -333,6 +423,23 @@ public class Main extends Activity {
         footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         footer.addView(update, new LinearLayout.LayoutParams(wrap, dp(42)));
         page.addView(footer, box(full, wrap, 0, dp(10)));
-        setContentView(page);
+
+        root = new FrameLayout(this);
+        root.setBackgroundColor(BACK);
+        root.addView(page, new FrameLayout.LayoutParams(full, full));
+        banner = text("", 17, TEXT, true);
+        banner.setGravity(Gravity.CENTER);
+        banner.setPadding(dp(22), dp(13), dp(22), dp(13));
+        banner.setBackground(shape(0xff1d1224, EDGE, 18));
+        banner.setElevation(dp(10));
+        banner.setClickable(true);
+        banner.setFocusable(true);
+        banner.setVisibility(View.GONE);
+        banner.setAlpha(0f);
+        banner.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (!busy) install(); } });
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(wrap, wrap, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        blp.topMargin = dp(16);
+        root.addView(banner, blp);
+        setContentView(root);
     }
 }
