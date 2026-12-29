@@ -50,8 +50,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          last=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName -q '.[].tagName' | sed -n 's/^build-[0-9]*\([0-9]\{4\}\)$/\1/p' | sort -n | tail -n 1)
-          echo "num=$(( 10#${last:-0} + 1 ))" >> "$GITHUB_OUTPUT"
+          prefix=$(node -p 'const [a,b,c]=require("./package.json").version.split(".");a*10000+b*100+ +c')
+          last=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName -q '.[].tagName' | sed -n "s/^build-${prefix}\([0-9]\{4\}\)$/\1/p" | sort -n | tail -n 1)
+          if [ -z "$last" ]; then echo "num=0" >> "$GITHUB_OUTPUT"; else echo "num=$(( 10#$last + 1 ))" >> "$GITHUB_OUTPUT"; fi
       - run: bash tools/dev.sh ${{ steps.dev.outputs.num }} "$ANDROID_HOME/platforms/android-34/android.jar"
       - name: Check the key
         run: apksigner verify --print-certs --min-sdk-version 29 out/LibPaste.apk | grep -q 679aa51281662e04adfc2e962cbe5f8189aee31c072d5fc4d27d44d235c4df02
