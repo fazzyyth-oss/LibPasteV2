@@ -1,0 +1,61 @@
+# Tests everything and turns every push to main into a dev build that the app can install.
+name: Dev Build
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  logic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy: { matrix: { part: [1, 2, 3, 4] } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: node test/logic.mjs ${{ matrix.part }}/4
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update -q && sudo apt-get install -yq mksh
+      - run: bash test/update.sh
+      - run: bash test/updater.sh
+      - run: sudo timeout 240 bash test/app.sh
+      - run: sudo timeout 240 bash test/runner.sh
+  build:
+    needs: [logic, scripts]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: { contents: write }
+    concurrency: { group: dev-build }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: sudo apt-get update -q && sudo apt-get install -yq aapt dalvik-exchange zipalign apksigner
+      - run: npm ci
+      - name: Put the key in place
+        env: { KEY: "${{ secrets.LIBPASTE_KEY }}" }
+        run: |
+          [ -n "$KEY" ] || { echo "::error::The secret LIBPASTE_KEY is missing. Add it under Settings and Secrets and variables and Actions."; exit 1; }
+          printf '%s' "$KEY" | base64 -d > apk/key.jks
+      - run: bash tools/dev.sh ${{ github.run_number }} "$ANDROID_HOME/platforms/android-34/android.jar"
+      - name: Check the key
+        run: apksigner verify --print-certs --min-sdk-version 29 out/LibPaste.apk | grep -q 679aa51281662e04adfc2e962cbe5f8189aee31c072d5fc4d27d44d235c4df02
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ github.event.head_commit.message }}
+        run: |
+          info=$(aapt dump badging out/LibPaste.apk | head -1)
+          code=$(sed "s/.*versionCode='\([0-9]*\)'.*/\1/" <<<"$info"); name=$(sed "s/.*versionName='\([^']*\)'.*/\1/" <<<"$info")
+          sed '/^Co-Authored-By:/d; /^Claude-Session:/d' <<<"$NOTES" > notes.txt
+          gh release create "build-$code" out/LibPaste.apk --target "$GITHUB_SHA" --title "$name" --notes-file notes.txt
+      - if: always()
+        run: rm -f apk/key.jks

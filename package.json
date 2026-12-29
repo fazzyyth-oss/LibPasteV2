@@ -1,0 +1,19 @@
+{
+  "name": "libpaste-client",
+  "version": "3.13.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && frida-compile src/index.ts -o dist/libpaste.js -c",
+    "test": "node test/logic.mjs",
+    "preview": "node test/render.mjs"
+  },
+  "devDependencies": {
+    "@types/frida-gum": "^19.15.0",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "frida-compile": "^19.1.0",
+    "frida-il2cpp-bridge": "^0.14.0",
+    "typescript": "^7.1.2"
+  }
+}
