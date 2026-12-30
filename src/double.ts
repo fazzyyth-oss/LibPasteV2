@@ -1,5 +1,5 @@
 import type { Pose as Dance } from "./dance.ts";
-import { alive, attempt, call, classOf, cls, deep, deepNumbers, entry, get, lengthOf, log, nativeOf, need, pin, place, shelf, type Ref } from "./il2.ts";
+import { alive, attempt, call, classOf, cls, deep, deepNumbers, entry, get, lengthOf, log, nativeOf, need, pin, place, set, shelf, type Ref } from "./il2.ts";
 import { measure, NORMAL, stand, type Bones, type Frame } from "./limbs.ts";
 import { add, conj, qmul, rotate, sub, times, toward, type Quat, type V3 } from "./math.ts";
 import { Tf } from "./unity.ts";
@@ -30,6 +30,7 @@ interface Twin { go: Ref; tf: Tf }
  */
 export class Double {
   private twins = new Map<string, Twin>();
+  private baseTwin: Twin | null = null;
   private holder: Twin;
   private work: Generator | null;
   private frame: Frame; private body: Quat; private base: V3; private size: number; private wide: V3 = [1, 1, 1];
@@ -74,53 +75,83 @@ export class Double {
     return { go, tf };
   }
 
-  /** The same bone on the copy. Null for everything that does not hang on the body. */
-  private twin(obj: Ref, deep = 0): Twin | null {
+  /** The same bone on the copy. A bone that hangs somewhere else still goes along with the body. */
+  private twin(obj: Ref, depth = 0): Twin | null {
     const key = nativeOf(obj).toString(), old = this.twins.get(key);
     if (old) return old;
-    const parent: Ref | null = deep < 40 ? call(obj, "get_parent") : null;
-    if (!alive(parent)) return null;
-    const free = pin(parent), up = this.twin(parent, deep + 1); free();
+    let parent: Ref | null = null;
+    if (depth < 40) { try { parent = call(obj, "get_parent"); } catch { parent = null; } }
+    let up: Twin | null = null;
+    if (alive(parent)) { const free = pin(parent); up = this.twin(parent, depth + 1); free(); }
+    else up = this.baseTwin;
     if (!up) return null;
     const made = this.create("LibPasteBone", up.tf);
-    this.twins.set(key, made); same(obj, made.tf.obj);
+    this.twins.set(key, made);
+    if (alive(parent)) same(obj, made.tf.obj);
+    else attach(obj, made.tf.obj, this.from.body, this.wide);
     return made;
   }
 
+  /** Clones one renderer onto the copy. Returns true when something was added. */
+  private part(obj: Ref, force: boolean): boolean {
+    const { from } = this, body = this.baseTwin;
+    let done = false;
+    attempt("a part of the copy", () => {
+      if (!body || !alive(obj) || (!force && !wanted(obj) && !(from.always && obj.equals(from.always)))) return;
+      const tf: Ref = call(obj, "get_transform"), skin = classOf(obj).name === "SkinnedMeshRenderer";
+      let mesh: Ref | null = attempt("mesh of a part", () => skin ? deep(obj, SKIN, "get_sharedMesh", "get") : meshOf(obj)) ?? null;
+      if (!alive(mesh)) mesh = attempt("mesh of a part again", () => skin ? get(obj, "sharedMesh") ?? get(obj, "mesh") : null) ?? null;
+      if (!alive(mesh)) return;
+      const free = [pin(tf), pin(mesh)], hold = (o: Ref) => { free.push(pin(o)); return o; };
+      try {
+        let home = skin ? null : this.twin(tf);
+        if (!home) {
+          home = this.create("LibPastePart", body.tf); this.twins.set(`${nativeOf(tf)} part`, home);
+          // Things that hang next to the body still go along with it.
+          if (!skin) attach(tf, home.tf.obj, from.body, this.wide);
+        }
+        const add = need("UnityEngine.GameObject").fn("AddComponent", ["System.Type"]);
+        if (!add) return;
+        const made: Ref = hold(add.call(home.go, need(skin ? SKIN : "UnityEngine.MeshRenderer").typeObject));
+        if (!alive(made)) return;
+        if (skin) {
+          setMesh(made, SKIN, mesh);
+          attempt("bones of the copy", () => {
+            let list: Ref | null = null;
+            try { list = deep(obj, SKIN, "get_bones", "get"); } catch { /* try the property */ }
+            if (!alive(list)) list = get(obj, "bones") ?? null;
+            if (!alive(list)) return;
+            const n = lengthOf(list), mine = hold(shelf(T, n));
+            for (let i = 0; i < n; i++) { const b = entry(list, i); place(mine, i, alive(b) ? this.twin(b)?.tf.obj ?? body.tf.obj : null); }
+            try { deep(made, SKIN, "set_bones", "array", mine); } catch { set(made, "bones", mine); }
+          });
+          attempt("root bone", () => { const root: Ref | null = deep(obj, SKIN, "get_rootBone", "get"); deep(made, SKIN, "set_rootBone", "object", (alive(root) && this.twin(root)?.tf.obj) || body.tf.obj); });
+          attempt("size of the copy", () => deep(made, SKIN, "set_updateWhenOffscreen", "bool", true));
+        } else {
+          const filter: Ref = hold(add.call(home.go, need("UnityEngine.MeshFilter").typeObject));
+          attempt("mesh of the copy", () => { call(filter, "set_sharedMesh", mesh); return true; });
+          attempt("mesh of the copy again", () => deep(filter, "UnityEngine.MeshFilter", "set_sharedMesh", "object", mesh));
+        }
+        attempt("materials of the copy", () => dress(obj, made));
+        this.parts++; done = true;
+      } finally { for (const f of free) f(); }
+    });
+    return done;
+  }
+
   private *build(): Generator {
-    const { from } = this, add = need("UnityEngine.GameObject").fn("AddComponent", ["System.Type"])!, body = this.create("LibPasteBody", this.holder.tf);
+    const { from } = this, body = this.create("LibPasteBody", this.holder.tf);
+    this.baseTwin = body;
     this.twins.set(nativeOf(from.body.obj).toString(), body);
     const bones = [from.head, ...from.arms.left.slice(1), ...from.arms.right.slice(1)];
-    for (const b of bones) { const own = this.twin(b.obj); if (!own) throw new Error("a bone does not hang on the body"); this.moving.push({ tf: own.tf, from: deepNumbers(b.obj, T, "get_localRotation", 4) as Quat }); yield; }
-    for (const side of ["left", "right"] as const) for (const d of from.fingers[side]) { this.digits[side].push(d && { open: d.open, closed: d.closed, bones: d.bones.map(b => this.twin(b.obj)!.tf) }); yield; }
-    for (const { obj } of this.real) {
-      if (this.parts >= MOST) break;
-      attempt("a part of the copy", () => {
-        if (!alive(obj) || (!wanted(obj) && !(from.always && obj.equals(from.always)))) return;
-        const tf: Ref = call(obj, "get_transform"), skin = classOf(obj).name === "SkinnedMeshRenderer", mesh: Ref | null = skin ? deep(obj, SKIN, "get_sharedMesh", "get") : meshOf(obj);
-        if (!alive(mesh)) return;
-        const free = [pin(tf), pin(mesh)], hold = (o: Ref) => { free.push(pin(o)); return o; };
-        try {
-          let home = skin ? null : this.twin(tf);
-          if (!home) {
-            home = this.create("LibPastePart", body.tf); this.twins.set(`${nativeOf(tf)} part`, home);
-            // Things that hang next to the body still go along with it.
-            if (!skin) { const t = new Tf(tf), r = conj(from.body.rotation), p = rotate(r, sub(t.position, from.body.position)); deepNumbers(home.tf.obj, T, "set_localPosition", 3, p.map((v, i) => v / (this.wide[i] || 1))); home.tf.bend = qmul(r, t.rotation); const big = deepNumbers(tf, T, "get_lossyScale", 3); deepNumbers(home.tf.obj, T, "set_localScale", 3, big.map((v, i) => v / (this.wide[i] || 1))); t.release(); }
-          }
-          const made: Ref = hold(add.call(home.go, need(skin ? SKIN : "UnityEngine.MeshRenderer").typeObject));
-          if (skin) {
-            const list: Ref = hold(deep(obj, SKIN, "get_bones", "get")), n = lengthOf(list), mine = hold(shelf(T, n));
-            for (let i = 0; i < n; i++) { const b = entry(list, i); place(mine, i, alive(b) ? this.twin(b)?.tf.obj ?? body.tf.obj : null); }
-            deep(made, SKIN, "set_sharedMesh", "object", mesh); deep(made, SKIN, "set_bones", "array", mine);
-            attempt("root bone", () => { const root: Ref | null = deep(obj, SKIN, "get_rootBone", "get"); deep(made, SKIN, "set_rootBone", "object", (alive(root) && this.twin(root)?.tf.obj) || body.tf.obj); });
-            attempt("size of the copy", () => deep(made, SKIN, "set_updateWhenOffscreen", "bool", true));
-          } else { const filter: Ref = hold(add.call(home.go, need("UnityEngine.MeshFilter").typeObject)); call(filter, "set_sharedMesh", mesh); }
-          dress(obj, made);
-          this.parts++;
-        } finally { for (const f of free) f(); }
-      });
-      yield;
+    for (const b of bones) { const own = this.twin(b.obj); if (!own) throw new Error("a bone does not hang on the body"); this.moving.push({ tf: own.tf, from: (localNumbers(b.obj, "get_localRotation", 4) ?? [0, 0, 0, 1]) as Quat }); yield; }
+    for (const side of ["left", "right"] as const) for (const d of from.fingers[side]) {
+      const bones: Tf[] = [], open: Quat[] = [], closed: Quat[] = [];
+      if (d) for (let i = 0; i < d.bones.length; i++) { const twin = this.twin(d.bones[i].obj); if (twin) { bones.push(twin.tf); open.push(d.open[i] ?? [0, 0, 0, 1]); closed.push(d.closed[i] ?? [0, 0, 0, 1]); } }
+      this.digits[side].push(bones.length ? { open, closed, bones } : null); yield;
     }
+    for (const { obj } of this.real) { if (this.parts >= MOST) break; this.part(obj, false); yield; }
+    if (!this.parts) for (const { obj } of this.real) { if (this.parts >= MOST) break; this.part(obj, true); yield; }
     if (!this.parts) throw new Error("nothing on it could be copied");
     // Only the bones that move have to stay in our hands.
     const keep = new Set([...this.moving.map(m => m.tf), ...Object.values(this.digits).flat().flatMap(d => d?.bones ?? []), body.tf]);
@@ -137,7 +168,7 @@ export class Double {
     const all = [qmul(this.neck, s.head), s.left.upper, s.left.lower, s.left.hand, s.right.upper, s.right.lower, s.right.hand];
     if (k < 1) { pos = add(this.start.pos, times(sub(pos, this.start.pos), k)); rot = toward(this.start.rot, rot, k); }
     this.trunk.position = add(pos, rotate(rot, times(this.base, big))); this.trunk.rotation = qmul(rot, this.body);
-    deepNumbers(this.trunk.obj, T, "set_localScale", 3, this.wide.map(v => (v / this.size) * big));
+    writeLocal(this.trunk.obj, "set_localScale", 3, this.wide.map(v => (v / this.size) * big));
     this.moving.forEach((m, i) => { m.tf.bend = k < 1 ? toward(m.from, all[i], k) : all[i]; });
     for (const side of ["left", "right"] as const) this.digits[side].forEach((d, i) => d?.bones.forEach((b, j) => { b.bend = toward(d.open[j], d.closed[j], p[side].curl[i]); }));
     this.now = { pos, rot, size: big };
@@ -184,8 +215,40 @@ function hang(obj: Ref, parent: Ref) {
   const K = need(T), two = K.fn("SetParent", [T, "System.Boolean"]), one = two ? null : K.fn("SetParent", [T]) ?? K.fn("set_parent", 1);
   if (two) two.call(obj, parent, false); else if (one) one.call(obj, parent); else deep(obj, T, "SetParent", "object", parent);
 }
+/** Reads a few numbers of a transform. Deep calls first, the usual calls next. */
+function localNumbers(obj: Ref, name: string, count: number): number[] | null {
+  try { const v = deepNumbers(obj, T, name, count); if (Array.isArray(v) && v.length === count) return v; } catch { /* try the normal way */ }
+  try { const v = call(obj, name); if (Array.isArray(v) && v.length === count) return v; } catch { /* the game cannot say */ }
+  return null;
+}
+function writeLocal(obj: Ref, name: string, count: number, value: number[]): boolean {
+  try { deepNumbers(obj, T, name, count, value); return true; } catch { /* try the normal way */ }
+  try { call(obj, name, value); return true; } catch { return false; }
+}
 /** Puts it in the same place compared to what it hangs on. */
-function same(from: Ref, to: Ref) { for (const [name, n] of [["localPosition", 3], ["localRotation", 4], ["localScale", 3]] as const) deepNumbers(to, T, `set_${name}`, n, deepNumbers(from, T, `get_${name}`, n)); }
+function same(from: Ref, to: Ref) {
+  for (const [name, n] of [["localPosition", 3], ["localRotation", 4], ["localScale", 3]] as const) {
+    const value = localNumbers(from, `get_${name}`, n);
+    if (value) writeLocal(to, `set_${name}`, n, value);
+  }
+}
+/** Puts the top of a bone tree that does not hang on the body in the same place compared to the body. */
+function attach(obj: Ref, to: Ref, body: Tf, wide: V3) {
+  const t = new Tf(obj), pos = t.position, rot = t.rotation;
+  t.release();
+  const r = conj(body.rotation), p = rotate(r, sub(pos, body.position));
+  const scale = localNumbers(obj, "get_lossyScale", 3) ?? [1, 1, 1];
+  writeLocal(to, "set_localPosition", 3, p.map((v, i) => v / (wide[i] || 1)));
+  writeLocal(to, "set_localRotation", 4, qmul(r, rot));
+  writeLocal(to, "set_localScale", 3, scale.map((v, i) => v / (wide[i] || 1)));
+}
+function setMesh(to: Ref, klass: string, mesh: Ref): boolean {
+  for (const method of ["set_sharedMesh", "set_mesh"]) {
+    try { deep(to, klass, method, "object", mesh); return true; } catch { /* try the normal way */ }
+    try { call(to, method, mesh); return true; } catch { /* try the next one */ }
+  }
+  try { return set(to, "sharedMesh", mesh); } catch { return false; }
+}
 
 const layers = new Map<string, number>();
 const layer = (name: string): number => { let n = layers.get(name); if (n === undefined) layers.set(name, n = (attempt("layer", () => cls("UnityEngine.LayerMask")?.fn("NameToLayer", 1)?.call(null, name)) as number | undefined) ?? -1); return n; };
@@ -195,13 +258,40 @@ function wanted(obj: Ref): boolean {
   const on = attempt("layer of a part", () => { const go: Ref = call(obj, "get_gameObject"); return classOf(go).fn("get_layer", 0)?.call(go) as number | undefined; }) ?? 0;
   return !["NoMirror", "FirstPersonOnly"].some(n => layer(n) === on);
 }
-function meshOf(obj: Ref): Ref | null { const own = classOf(obj).fn("GetComponent", ["System.Type"]), filter: Ref | null = own?.call(obj, need("UnityEngine.MeshFilter").typeObject) ?? null; return alive(filter) ? deep(filter, "UnityEngine.MeshFilter", "get_sharedMesh", "get") : null; }
+function meshOf(obj: Ref): Ref | null {
+  const own = classOf(obj).fn("GetComponent", ["System.Type"]), filter: Ref | null = own?.call(obj, need("UnityEngine.MeshFilter").typeObject) ?? null;
+  if (!alive(filter)) return null;
+  try { const mesh = deep(filter, "UnityEngine.MeshFilter", "get_sharedMesh", "get"); if (alive(mesh)) return mesh; } catch { /* try the normal way */ }
+  try { const mesh = call(filter, "get_sharedMesh"); if (alive(mesh)) return mesh; } catch { /* try the property */ }
+  return get(filter, "sharedMesh") ?? get(filter, "mesh") ?? null;
+}
 
 /** Gives it the same materials. They are shared so a new color or lava shows up on both. */
 function dress(from: Ref, to: Ref) {
-  const all = attempt("materials", () => deep(from, R, "get_sharedMaterials", "get", undefined, "GetSharedMaterialArray") as Ref | null);
-  const done = all && attempt("more materials", () => { const free = pin(all); try { deep(to, R, "set_sharedMaterials", "array", all, "SetMaterialArray"); return true; } finally { free(); } });
-  if (!done) call(to, "set_sharedMaterial", call(from, "get_sharedMaterial"));
+  let all: Ref | null = null;
+  try { all = deep(from, R, "get_sharedMaterials", "get", undefined, "GetSharedMaterialArray") as Ref | null; } catch { /* try the normal way */ }
+  if (!alive(all)) { try { all = call(from, "get_sharedMaterials") ?? null; } catch { /* try the property */ } }
+  if (!alive(all)) { try { all = get(from, "sharedMaterials") ?? null; } catch { /* use one material below */ } }
+  let done = false;
+  if (alive(all)) {
+    const free = pin(all);
+    try {
+      try { deep(to, R, "set_sharedMaterials", "array", all, "SetMaterialArray"); done = true; } catch { /* try the normal way */ }
+      if (!done) { try { call(to, "set_sharedMaterials", all); done = true; } catch { /* try the property */ } }
+      if (!done) { try { done = set(to, "sharedMaterials", all) === true; } catch { /* use one material below */ } }
+    } finally { free(); }
+  }
+  if (!done) {
+    let mat: Ref | null = null;
+    try { mat = deep(from, R, "get_sharedMaterial", "get") as Ref | null; } catch { /* try the normal way */ }
+    if (!alive(mat)) { try { mat = call(from, "get_sharedMaterial") ?? null; } catch { /* try the property */ } }
+    if (!alive(mat)) { try { mat = get(from, "sharedMaterial") ?? null; } catch { /* no material to copy */ } }
+    if (alive(mat)) {
+      try { call(to, "set_sharedMaterial", mat); done = true; } catch { /* try the normal way */ }
+      if (!done) { try { deep(to, R, "set_sharedMaterial", "object", mat); done = true; } catch { /* try the property */ } }
+      if (!done) { try { done = set(to, "sharedMaterial", mat) === true; } catch { /* give up on materials */ } }
+    }
+  }
   attempt("colors of a part", () => {
     const K = cls("UnityEngine.MaterialPropertyBlock"), own = classOf(from), has = own.fn("HasPropertyBlock", 0), read = own.fn("GetPropertyBlock", 1), write = classOf(to).fn("SetPropertyBlock", 1);
     if (!K || !has || !read || !write || has.call(from) !== true) return;
