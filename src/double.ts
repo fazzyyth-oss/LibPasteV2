@@ -119,8 +119,8 @@ export class Double {
           attempt("bones of the copy", () => {
             let list: Ref | null = null;
             try { list = deep(obj, SKIN, "get_bones", "get"); } catch { /* try the property */ }
-            if (!alive(list)) list = get(obj, "bones") ?? null;
-            if (!alive(list)) return;
+            if (!list) list = get(obj, "bones") ?? null;
+            if (!list) return;
             const n = lengthOf(list), mine = hold(shelf(T, n));
             for (let i = 0; i < n; i++) { const b = entry(list, i); place(mine, i, alive(b) ? this.twin(b)?.tf.obj ?? body.tf.obj : null); }
             try { deep(made, SKIN, "set_bones", "array", mine); } catch { set(made, "bones", mine); }
@@ -270,10 +270,10 @@ function meshOf(obj: Ref): Ref | null {
 function dress(from: Ref, to: Ref) {
   let all: Ref | null = null;
   try { all = deep(from, R, "get_sharedMaterials", "get", undefined, "GetSharedMaterialArray") as Ref | null; } catch { /* try the normal way */ }
-  if (!alive(all)) { try { all = call(from, "get_sharedMaterials") ?? null; } catch { /* try the property */ } }
-  if (!alive(all)) { try { all = get(from, "sharedMaterials") ?? null; } catch { /* use one material below */ } }
+  if (!all) { try { all = call(from, "get_sharedMaterials") ?? null; } catch { /* try the property */ } }
+  if (!all) { try { all = get(from, "sharedMaterials") ?? null; } catch { /* use one material below */ } }
   let done = false;
-  if (alive(all)) {
+  if (all) {
     const free = pin(all);
     try {
       try { deep(to, R, "set_sharedMaterials", "array", all, "SetMaterialArray"); done = true; } catch { /* try the normal way */ }

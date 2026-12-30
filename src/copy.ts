@@ -89,7 +89,7 @@ export function doubleOf(rig: Ref, hands: Partial<Record<Side, Hand | null>>): D
       const out: (Digit | null)[] = [];
       for (const [name, count] of [["Index", 3], ["Middle", 3], ["Thumb", 2]] as [string, number][]) {
         const map = get(rig, `${side}${name}`);
-        if (!alive(map)) { out.push(null); continue; }
+        if (!map) { out.push(null); continue; }
         const bones: Tf[] = [], open: Quat[] = [], closed: Quat[] = [];
         for (let i = 1; i <= count; i++) {
           const tf = transformOf(get(map, `fingerBone${i}`));
