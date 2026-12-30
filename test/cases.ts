@@ -1651,6 +1651,19 @@ if (turn("emotes")) {
   // Fingers that the game's own hand solver does not like still make a copy.
   { const o = boot({}, g => { g.rigs.forEach((r: any) => g.embody(r)); for (const r of g.rigs) for (const n of ["leftIndex", "leftMiddle"]) for (let i = 1; i <= 3; i++) { r[n][`startingAngle${i}`] = [0, 0, 0]; r[n][`closedAngle${i}`] = [0, 0, 0]; } });
     o.frames(100); o.client.emotes.play("floss", Date.now()); o.frames(60); same("fingers without the game's angles still dance", [o.client.emotes.dancing, o.g.born.filter((b: any) => b.name === "LibPasteMonke").length], ["floss", 1]); o.client.stop(); }
+  // Everyone gets the dance in the normal network message of your own gorilla.
+  { const o = boot({}, g => g.rigs.forEach((r: any) => g.embody(r))); o.frames(100); const me = o.g.me as any;
+    const names = ["rightIndex", "rightMiddle", "rightThumb", "leftIndex", "leftMiddle", "leftThumb"];
+    const root0 = { pos: [...me.transform.pos], rot: [...me.transform.rot] }, head0 = { pos: [...me.head.rigTarget.at], rot: [...me.head.rigTarget.turned] }, left0 = { pos: [...me.leftHand.rigTarget.at], rot: [...me.leftHand.rigTarget.turned] }, right0 = { pos: [...me.rightHand.rigTarget.at], rot: [...me.rightHand.rigTarget.turned] }, curls0 = names.map(n => me[n].calcT);
+    o.client.emotes.play("wave", Date.now()); o.frames(80); const send = F.classes.get("VRRig")!.methods.OnSerializeWrite!, before = o.g.seen.net.length;
+    send.call(me, null, null); same("the hook changed the network message once", o.g.seen.net.length, before + 1); const cap = o.g.seen.net.at(-1);
+    check("the dance moves the real gorilla on the network", JSON.stringify(cap.pos) !== JSON.stringify(root0.pos) || JSON.stringify(cap.rot) !== JSON.stringify(root0.rot), cap);
+    check("its head and hands are different too", JSON.stringify(cap.head) !== JSON.stringify(head0) && (JSON.stringify(cap.left) !== JSON.stringify(left0) || JSON.stringify(cap.right) !== JSON.stringify(right0)), cap);
+    check("its fingers curl on the network", cap.fingers.some((v: number) => v > 0.01) && cap.fingers.every((v: number) => v >= 0 && v <= 1), cap.fingers);
+    same("the real gorilla is put back after sending", [me.transform.pos, me.transform.rot, me.head.rigTarget.at, me.head.rigTarget.turned, me.leftHand.rigTarget.at, me.leftHand.rigTarget.turned, me.rightHand.rigTarget.at, me.rightHand.rigTarget.turned, names.map(n => me[n].calcT)], [root0.pos, root0.rot, head0.pos, head0.rot, left0.pos, left0.rot, right0.pos, right0.rot, curls0]);
+    o.client.emotes.end(Date.now()); o.frames(5); send.call(me, null, null); const after = o.g.seen.net.at(-1);
+    same("nothing changes after the dance ends", [after.pos, after.rot, after.head, after.left, after.right, after.fingers], [root0.pos, root0.rot, head0, left0, right0, curls0]);
+    o.client.stop(); }
   // A gorilla that is built another way or a game without the right things.
   for (const [what, change] of [["no hands", (g: any) => g.rigs.forEach((r: any) => { g.embody(r); r.leftIndex = null; })], ["no body", () => {}], ["nothing to see", (g: any) => g.rigs.forEach((r: any) => { g.embody(r); r.node.kids = []; })]] as [string, (g: any) => void][]) { const o = boot({}, change); o.frames(100); o.client.emotes.play("floss", Date.now()); o.frames(60); same(what, [o.client.emotes.dancing, o.g.born.filter((b: any) => b.name === "LibPasteMonke").length], [null, 0]); check(`${what} says so`, (o.client as any).hud.notes.some((n: any) => /copied|copy/.test(JSON.stringify(n))), (o.client as any).hud.notes); o.client.stop(); }
 }

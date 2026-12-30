@@ -6,6 +6,7 @@ import { drawBase, drawMonkes } from "./emotewheel.ts";
 import { grip } from "./limbs.ts";
 import { add, length, lookAlong, qmul, rotate, sub, times, type Quat, type V3 } from "./math.ts";
 import { fade, hex, Mesh2D, mix } from "./mesh.ts";
+import { NetDance } from "./netdance.ts";
 import type { Moves } from "./share.ts";
 import { themeOf } from "./skins.ts";
 import type { Settings } from "./state.ts";
@@ -33,8 +34,8 @@ interface Show {
 const bounce = (t: number) => { const k = t - 1; return 1 + 2.4 * k * k * k + 1.4 * k * k; };
 
 /**
- * Dances for gorillas. A copy of your own gorilla does them in front of you and only you see that one.
- * Other people with LibPaste see your gorilla dance where you stand. Nobody else sees anything and nothing about how you move gets changed.
+ * Dances for gorillas. A copy of your own gorilla does them in front of you.
+ * Everyone in the room sees your real gorilla dance where you stand.
  */
 export class Emotes {
   private mine: Show | null = null;
@@ -47,6 +48,7 @@ export class Emotes {
   private flat = new Mesh2D(); private small = new Mesh2D(); private ground = new Mesh2D();
   private stage: Layer | null = null; private fruit: Layer | null = null; private heap = new Heap();
   private ready = new Set<string>(); private mixer: { key: string; id: string; n: number; work: Generator<void, Float32Array> } | null = null;
+  private net = new NetDance();
   private refused = 0;
   /** The one that the stick points at or -1. */
   pick = -1;
@@ -70,6 +72,7 @@ export class Emotes {
   private get side(): Side { return this.s.emoteStick === 1 ? "right" : "left"; }
 
   stop() {
+    this.net.stop();
     this.close(); this.mine?.double.release(); this.mine = null; this.told = null;
     for (const d of this.others.values()) d.double.release(); this.others.clear(); this.done.clear();
     this.stage?.destroy(); this.fruit?.destroy(); this.stage = this.fruit = null; this.mixer = null; this.ready.clear();
@@ -124,7 +127,7 @@ export class Emotes {
     this.mine = { e, n: this.n, double, spot, size: this.world.scale(), from: head.pos, born: 0, start: 0, over: 0, asked: now, last: IDLE, mixFrom: IDLE, beat: -1, mine: true };
     return true;
   }
-  end(now: number) { this.told = null; if (this.mine && !this.mine.over) { if (this.mine.born) this.mine.over = now; else { this.mine.double.release(); this.mine = null; } } }
+  end(now: number) { this.told = null; this.net.hold(null); if (this.mine && !this.mine.over) { if (this.mine.born) this.mine.over = now; else { this.mine.double.release(); this.mine = null; } } }
 
   /** A free spot on the floor in front of you that looks at you. */
   private place(head: Pose): Pose | null {
@@ -144,7 +147,7 @@ export class Emotes {
   frame(now: number, players: Player[], busy: boolean) {
     const { s, world } = this, head = world.head();
     this.steer(now, busy);
-    if (!s.emotes && !this.others.size && !this.mine && !s.emoteOthers) return;
+    if (!s.emotes && !this.others.size && !this.mine && !s.emoteOthers) { this.net.hold(null); return; }
     const m = this.mine, size = world.scale();
     if (m && !m.over && head) {
       const [x, y, z] = sub(head.pos, m.from);
@@ -152,6 +155,7 @@ export class Emotes {
     }
     if (this.told && !this.mine) this.told = null;
     if (this.mine) { if (this.mine.double.alive && head) this.step(this.mine, now, head); else { this.mine.double.release(); this.mine = null; this.told = null; } }
+    this.net.hold(this.mine && this.mine.born && !this.mine.over ? this.mine.double.netPose(this.mine.last) : null);
     if (head) this.watch(now, players, head);
     const shows = [...(this.mine ? [this.mine] : []), ...this.others.values()].filter(d => d.born);
     this.mixBeats(shows);

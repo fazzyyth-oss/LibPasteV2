@@ -7,7 +7,7 @@ import { classes, hang, Klass, loose, place, stat } from "./fake.ts";
 export function createGame() {
   classes.clear();
   const add = (name: string, spec: ConstructorParameters<typeof Klass>[1]) => { const k = new Klass(name, spec); classes.set(name, k); return k; };
-  const seen = { taps: [] as any[], buzz: [] as any[], urls: [] as string[], left: 0, joined: [] as string[], sent: [] as any[], presses: [] as any[], frame: 0 };
+  const seen = { taps: [] as any[], buzz: [] as any[], urls: [] as string[], left: 0, joined: [] as string[], sent: [] as any[], presses: [] as any[], frame: 0, net: [] as any[] };
 
   const VRMap = new Klass("VRMap", { fields: ["rigTarget"] });
   // The bones point along y like the ones of the real gorilla and close around x.
@@ -64,7 +64,13 @@ export function createGame() {
     methods: { SetMuted: (b, why, v) => { if (why !== 2) throw new Error("wrong reason"); b.quiet = v; }, IsMutedFor: (b, why) => why === 2 && b.quiet } });
   const Rig = add("VRRig", { fields: ["Creator", "playerNameVisible", "playerColor", "fps", "rigContainer", "head", "leftHand", "rightHand", "scaleFactor", "isOfflineVRRig", "InitializedCosmetics", "_playerOwnedCosmetics", "currentRankedSubTierPC", "currentRankedSubTierQuest", "SpeakingLoudness", "replacementVoiceLoudnessThreshold",
     "syncPos", "grabbedRopeIndex", "mountedMovingSurfaceId", "hoverboardVisual", "leftHandLink", "rightHandLink", "zoneEntity", "cosmeticSet", "taggedById", "inTryOnRoom", ...["left", "right"].flatMap(s => ["Index", "Middle", "Thumb"].map(n => s + n))], kinds: { GetComponent: ["System.Type"], GetComponentInChildren: ["System.Type"], IsItemAllowed: ["System.String"] },
-    methods: { GetComponent: (_r, _t) => null, GetComponentInChildren: (r, _t) => r.ik ?? null, get_gameObject: r => r.node, PlayHandTapLocal: (_r, sound, left, volume) => { seen.taps.push([sound, left, volume]); }, IsItemAllowed: (r, name) => r._playerOwnedCosmetics.has(name) } });
+    methods: {
+      GetComponent: (_r, _t) => null, GetComponentInChildren: (r, _t) => r.ik ?? null, get_gameObject: r => r.node, PlayHandTapLocal: (_r, sound, left, volume) => { seen.taps.push([sound, left, volume]); }, IsItemAllowed: (r, name) => r._playerOwnedCosmetics.has(name),
+      OnSerializeWrite: (r, _stream, _info) => {
+        const loc = (t: any) => ({ pos: [...(t.at ?? t.pos ?? [0, 0, 0])], rot: [...(t.turned ?? t.rot ?? [0, 0, 0, 1])] });
+        seen.net.push({ pos: [...r.transform.pos], rot: [...r.transform.rot], head: r.head?.rigTarget ? loc(r.head.rigTarget) : null, left: r.leftHand?.rigTarget ? loc(r.leftHand.rigTarget) : null, right: r.rightHand?.rigTarget ? loc(r.rightHand.rigTarget) : null, fingers: ["rightIndex", "rightMiddle", "rightThumb", "leftIndex", "leftMiddle", "leftThumb"].map(n => r[n]?.calcT) });
+      },
+    } });
   const Zone = add("ZoneEntity", { fields: ["currentZone"], enums: { currentZone: { forest: 0, city: 1, canyon: 3, beach: 4, skyJungle: 6, none: 11 } } }), Wear = new Klass("CosmeticSet", { fields: ["items"] });
   const Board = new Klass("HoverboardVisual", { fields: ["IsHeld"] }), Link = new Klass("HandLink", { fields: ["on"], methods: { IsLinkActive: l => l.on } });
 

@@ -329,14 +329,14 @@ export function createPages(ctx: Context): { pages: Record<string, Page>; groups
       ],
     },
     Emotes: {
-      icon: icon.DANCE, tip: "Your gorilla dances and only LibPaste users see it", main: "emotes", watch: () => `${ctx.emotes.now}`,
+      icon: icon.DANCE, tip: "Your gorilla dances and everyone in the room sees it", main: "emotes", watch: () => `${ctx.emotes.now}`,
       items: () => [
         flag("emotes.on", "Emote Wheel", "emotes", () => (world.can("stick") ? `Click your ${s.emoteStick ? "right" : "left"} stick and point at one` : "This game version cannot read the stick so use the list")),
         ...EMOTES.map((e): Item => ({ id: `emotes.${e.id}`, label: e.name, tip: e.tip, on: () => ctx.emotes.now === e.id, act: () => (ctx.emotes.now === e.id ? ctx.emotes.stop() : ctx.emotes.play(e.id)) })),
         choice("emotes.stick", "Opens With", "emoteStick", "Click it to open the wheel and to stop"),
         flag("emotes.sound", "Emote Beats", "emoteSound", "Every dance has its own little beat that only you hear", { ready: () => world.can("sounds") }),
         flag("emotes.others", "Emotes of Others", "emoteOthers", "Shows the dances of other LibPaste users", { ready: () => world.can("players") }),
-        flag("emotes.share", "Share Cosmetics", "share", "Other LibPaste users in private lobbies see you dance", { ready: () => world.can("share"), act: () => { s.share = !s.share; if (!s.share) s.sharePubs = false; } }),
+        flag("emotes.share", "Share Cosmetics", "share", "Other LibPaste users in private lobbies see your copy dance too", { ready: () => world.can("share"), act: () => { s.share = !s.share; if (!s.share) s.sharePubs = false; } }),
       ],
     },
     Games: {

@@ -1,6 +1,7 @@
-import type { Pose as Dance } from "./dance.ts";
+import { IDLE, spin, type Pose as Dance } from "./dance.ts";
 import { alive, attempt, call, classOf, cls, deep, deepNumbers, entry, get, lengthOf, log, nativeOf, need, pin, place, set, shelf, type Ref } from "./il2.ts";
 import { measure, NORMAL, stand, type Bones, type Frame } from "./limbs.ts";
+import type { NetPose } from "./netdance.ts";
 import { add, conj, qmul, rotate, sub, times, toward, type Quat, type V3 } from "./math.ts";
 import { Tf } from "./unity.ts";
 import type { Pose, Side } from "./world.ts";
@@ -186,6 +187,22 @@ export class Double {
   }
   /** What the whole gorilla turns around on the copy. */
   get root(): Pose & { size: number } { const { pos, rot, size } = this.now; return { pos: add(pos, rotate(rot, times(this.top, size))), rot, size }; }
+
+  /** Where this dance puts the real gorilla's root, head, hands, and fingers for the network. */
+  netPose(p: Dance): NetPose {
+    const s = stand(this.frame, p), turn = spin(p.turn);
+    const hand = (side: "left" | "right") => {
+      const arm = side === "left" ? this.frame.left : this.frame.right, b = side === "left" ? s.left : s.right;
+      const upper = qmul(arm.hold, b.upper), lower = qmul(upper, b.lower);
+      return { pos: sub(b.wrist, this.top), rot: qmul(lower, b.hand) };
+    };
+    return {
+      rootMove: add(sub(p.body, IDLE.body), sub(rotate(turn, this.top), this.top)),
+      rootTurn: turn, head: qmul(this.neck, s.head),
+      left: hand("left"), right: hand("right"),
+      curl: { left: p.left.curl, right: p.right.curl },
+    };
+  }
 
   /** Takes the real one out of the picture while the copy stands in its place. False when the game cannot do that. */
   hide(on: boolean): boolean {
