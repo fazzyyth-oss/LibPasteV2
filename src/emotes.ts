@@ -128,8 +128,12 @@ export class Emotes {
 
   /** A free spot on the floor in front of you that looks at you. */
   private place(head: Pose): Pose | null {
-    const { world } = this, size = world.scale(), f = rotate(head.rot, [0, 0, 1]), n = Math.hypot(f[0], f[2]); if (n < 1e-3) return null;
-    const dir: V3 = [f[0] / n, 0, f[2] / n], free = world.wall(head.pos, dir, 2.6 * size) ?? 9 * size, far = Math.max(CLOSE * size, Math.min(AWAY * size, free - 0.5 * size)), at = add(head.pos, times(dir, far));
+    const { world } = this, size = world.scale(), f = rotate(head.rot, [0, 0, 1]), upright = rotate(head.rot, [0, 1, 0]);
+    let n = Math.hypot(f[0], f[2]), x = f[0], z = f[2];
+    // Looking straight up or down leaves no way forward on the floor. The top of the head still points somewhere.
+    if (n < 1e-3) { n = Math.hypot(upright[0], upright[2]); x = upright[0]; z = upright[2]; }
+    if (n < 1e-3) return null;
+    const dir: V3 = [x / n, 0, z / n], free = world.wall(head.pos, dir, 2.6 * size) ?? 9 * size, far = Math.max(CLOSE * size, Math.min(AWAY * size, free - 0.5 * size)), at = add(head.pos, times(dir, far));
     return { pos: [at[0], this.floor(at, size, 1.02), at[2]], rot: lookAlong(times(dir, -1)) };
   }
   /** Height of the floor under a head. When there is none close by they stand in the air on the same height as you. */

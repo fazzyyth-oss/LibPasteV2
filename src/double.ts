@@ -1,6 +1,6 @@
 import type { Pose as Dance } from "./dance.ts";
 import { alive, attempt, call, classOf, cls, deep, deepNumbers, entry, get, lengthOf, log, nativeOf, need, pin, place, shelf, type Ref } from "./il2.ts";
-import { measure, stand, type Bones, type Frame } from "./limbs.ts";
+import { measure, NORMAL, stand, type Bones, type Frame } from "./limbs.ts";
 import { add, conj, qmul, rotate, sub, times, toward, type Quat, type V3 } from "./math.ts";
 import { Tf } from "./unity.ts";
 import type { Pose, Side } from "./world.ts";
@@ -47,9 +47,7 @@ export class Double {
     const [l1, l2, r1, r2] = [knuckle("left", 0), knuckle("left", 1), knuckle("right", 0), knuckle("right", 1)];
     if (!l1 || !l2 || !r1 || !r2) throw new Error("the gorilla has no fingers");
     const bones: Bones = { body: where(from.body), head: where(from.head), left: from.arms.left.map(where), right: from.arms.right.map(where), knuckles: { left: [l1, l2], right: [r1, r2] }, rest: from.rest, up: rotate(from.root.rotation, [0, 1, 0]) };
-    const m = measure(bones);
-    if (!m) throw new Error(`this gorilla is built another way ${told(from, bones)}`);
-    for (const side of ["left", "right"] as const) for (let i = 1; i < 4; i++) { const up = from.arms[side][i].parent, same = up && nativeOf(up.obj).equals(nativeOf(from.arms[side][i - 1].obj)); up?.release(); if (!same) throw new Error(`an arm has more bones than it should ${told(from, bones)}`); }
+    const m = measure(bones) ?? spare(from, bones);
     this.size = m.size; this.body = m.body; this.base = m.base; this.frame = from.look ? { ...m.frame, head: from.look } : m.frame;
     const back = conj(qmul(bones.body.rot, conj(m.body))), above = from.head.parent, root = from.root.position;
     this.neck = above ? conj(qmul(back, above.rotation)) : conj(m.body); above?.release();
@@ -168,6 +166,12 @@ export class Double {
     else { for (const m of this.moving) m.tf.release(); for (const d of Object.values(this.digits).flat()) for (const b of d?.bones ?? []) b.release(); this.trunk?.release(); }
     this.holder.tf.release(); this.twins.clear(); this.moving = []; this.real = []; this.work = null;
   }
+}
+
+/** A game that builds its gorilla in a strange way still gets a copy that dances with the usual arms. */
+function spare(from: Source, b: Bones): NonNullable<ReturnType<typeof measure>> {
+  const size = from.size > 0.01 && from.size < 100 ? from.size : 1, back = conj(from.root.rotation);
+  return { frame: NORMAL, size, body: qmul(back, b.body.rot), base: [0, 0, 0] };
 }
 
 /** Names and places for the log so it can be fixed without guessing. */

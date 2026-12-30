@@ -202,8 +202,8 @@ export class GorillaTag implements World {
   double(key: string): Double | null {
     return attempt("copy of a gorilla", () => {
       const rig: Ref | null = (key === "me" ? get(this.tagger!, "offlineVRRig") : this.tracked.get(key)?.rig) ?? null;
+      if (!alive(rig)) return null;
       const left = this.bones(key, "left"), right = this.bones(key, "right");
-      if (!alive(rig) || !left || !right) return null;
       return doubleOf(rig, { left, right });
     }) ?? null;
   }

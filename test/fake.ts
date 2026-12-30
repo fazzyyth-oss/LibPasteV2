@@ -127,7 +127,7 @@ export class Tf {
 }
 export const bent = { count: 0 };
 const bad = (v: number[]) => { if (!v.every(Number.isFinite)) throw new Error(`bad numbers ${v}`); };
-export const Transform = new Klass("UnityEngine.Transform", { kinds: { GetComponent: ["System.Type"] }, methods: { get_parent: o => o.up ?? null, get_childCount: o => o.kids?.length ?? 0, GetChild: (o, i) => o.kids[i], GetComponent: (o, kind) => o.parts?.find((p: any) => p.klass === kind) ?? null } });
+export const Transform = new Klass("UnityEngine.Transform", { fields: ["name"], kinds: { GetComponent: ["System.Type"] }, methods: { get_parent: o => o.up ?? null, get_childCount: o => o.kids?.length ?? 0, GetChild: (o, i) => o.kids[i], GetComponent: (o, kind) => o.parts?.find((p: any) => p.klass === kind) ?? null } });
 const grown = (o: any): number => (o.up ? grown(o.up) : 1) * (o.size ?? 1);
 /** Something that hangs on something else. at and turned are seen from there. */
 export function hang(up: any, at: V3, turned: Quat = [0, 0, 0, 1]) {
