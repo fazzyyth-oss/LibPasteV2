@@ -79,7 +79,7 @@ export interface GhostOptions {
 }
 
 /**
- * Freezes your own gorilla in the pose it had when Y on the left controller was pressed.
+ * Freezes your own gorilla in the pose it had when X on the left controller was pressed.
  * The game keeps updating the rig after VRRig.PostTick and GorillaIKMgr.LateUpdate, so the
  * frozen values are put back right after those and right before the Photon message is written.
  * Only the local gorilla and only its own copies are touched.
@@ -87,7 +87,6 @@ export interface GhostOptions {
 export class GhostMode {
   private snap: Snapshot | null = null;
   private active = false;
-  private armed = false;
   private held = false;
   private room: string | null = null;
   private checkRoomAt = 0;
@@ -105,24 +104,28 @@ export class GhostMode {
   get on() { return this.active; }
   get hasHooks() { return this.listeners.length > 0; }
 
-  /** The Y button on the left controller. Held down is only one press. */
+  /** X on the left controller. Held down is only one press. */
   private press(now: number) {
-    const down = this.world.button("left");
+    const down = this.world.primary("left");
     const pressed = down && !this.held;
     this.held = down;
     return pressed;
   }
 
-  /**
-   * Y shares its button with the menu. Until Ghost was turned on once from the menu, or when
-   * the menu lives on the right hand, a left Y press belongs to the menu.
-   */
+  /** X on the left hand can belong to another feature that is switched on. */
+  private get busy(): boolean {
+    if (this.s.wheel && !this.s.rightHand) return true;
+    if (this.s.knife && this.s.knifeHand === 1 && this.s.knifeButton === 0) return true;
+    if (this.s.cmIronMan) return true;
+    return false;
+  }
+
   frame(now: number) {
     const pressed = this.press(now);
     // The menu item writes the same flag, so a click there turns Ghost on and off too.
     if (this.active && !this.s.cmGhost) this.disable(false);
-    else if (!this.active && this.s.cmGhost) { if (this.enable()) this.armed = true; else this.setFlag(false); }
-    if (pressed && (this.armed || this.active || this.s.cmGhost || this.s.rightHand)) this.toggle();
+    else if (!this.active && this.s.cmGhost) { if (!this.enable()) this.setFlag(false); }
+    if (pressed && !this.busy) this.toggle();
     if (!this.active || !this.snap) return;
     if (!alive(this.snap.rig) || !this.snap.root.tf.alive) { this.rollback(); return; }
     this.apply();
@@ -137,7 +140,7 @@ export class GhostMode {
 
   toggle() {
     if (this.active) { this.disable(true); return; }
-    if (this.enable()) { this.armed = true; this.setFlag(true); }
+    if (this.enable()) this.setFlag(true);
   }
 
   /** Something outside changed the room or the map. Keep the feature ready for the next press. */
@@ -150,7 +153,6 @@ export class GhostMode {
   /** Script unload or a clean stop. */
   stop() {
     this.rollback();
-    this.armed = false;
     this.held = false;
     this.depth = 0;
   }

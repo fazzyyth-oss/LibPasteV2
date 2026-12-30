@@ -1730,25 +1730,25 @@ if (turn("ghost")) {
   const tick = () => F.classes.get("VRRig")!.methods.PostTick!, send = () => F.classes.get("VRRig")!.methods.OnSerializeWrite!, ikMgr = () => F.classes.get("GorillaIKMgr")!.methods.LateUpdate!, skel = () => F.classes.get("GorillaIK")!.methods.SkeletonUpdate!;
   const net = (g: any) => { send().call(g.me, null, null); return g.seen.net.at(-1); };
 
-  // Y on the left controller toggles it. When the menu is on the right hand that button is free.
+  // X on the left controller toggles it and leaves the menu alone.
   {
-    const t = boot({ rightHand: true }, g => { g.embody(g.me, BONES, true); g.embody(g.rigs[1], BONES, false); }), { g, client, ui } = t, me = g.me as any, them = g.rigs[1] as any, gh = client.ghost as any;
+    const t = boot({}, g => { g.embody(g.me, BONES, true); g.embody(g.rigs[1], BONES, false); }), { g, client, ui } = t, me = g.me as any, them = g.rigs[1] as any, gh = client.ghost as any;
     const go = (n: number) => { for (let i = 0; i < n; i++) { g.flex(); t.frames(1); } };
     go(40);
     const before = body(me), coats = me.parts.map((r: any) => r.sharedMaterial), theirCoats = them.parts.map((r: any) => r.sharedMaterial);
-    const y = (down: boolean, n = 1) => { g.poller.leftControllerSecondaryButton = down; t.frames(n); };
-    y(true); t.frames(10);
-    same("left Y turns ghost on and holding does not retrigger", [client.s.cmGhost, gh.on, gh.hasHooks], [true, true, true]);
+    const x = (down: boolean, n = 1) => { g.poller.leftControllerPrimaryButton = down; t.frames(n); };
+    x(true); t.frames(10);
+    same("left X turns ghost on and holding does not retrigger", [client.s.cmGhost, gh.on, gh.hasHooks], [true, true, true]);
     same("the menu item says it is on", ui.pages.CheatMods.items().find((i: any) => i.id === "cm.ghost").on(), true);
-    check("no menu opens on the right-hand layout", !client.menu.visible);
+    check("left X does not open the menu", !client.menu.visible);
     t.frames(10); same("still held does not toggle", [client.s.cmGhost, gh.on], [true, true]);
-    y(false, 3);
+    x(false, 3);
     // Local transparency only on your own frozen gorilla, and others keep their coats.
     const coat = me.parts[0].sharedMaterial; check("your gorilla turns see-through", me.parts.every((r: any) => r.sharedMaterial === coat) && coat !== coats[0] && Array.isArray(coat.color) && coat.color[3] > 0.05 && coat.color[3] < 0.8, [coat === coats[0], coat.name, coat.color, me.parts.map((r: any) => r.sharedMaterial.name)]);
     check("other gorillas keep looking normal", them.parts.every((r: any, i: number) => r.sharedMaterial === theirCoats[i]), them.parts.map((r: any) => r.sharedMaterial.name));
     // The camera and the hands keep moving for you while the visible gorilla stays put.
     g.eyes.pos = [3, 1.5, 4]; g.eyes.rot = lookAlong([0.2, 0, 1]); g.hand.left.pos = [3.4, 1.1, 4.2]; go(10);
-    same("the camera still moves", t.world.head()!.pos, g.eyes.pos); same("the gorilla stays where Y was pressed", body(me), before);
+    same("the camera still moves", t.world.head()!.pos, g.eyes.pos); same("the gorilla stays where X was pressed", body(me), before);
     // Fingers, VRMaps, root and IK updates are all put back.
     me.rightIndex.calcT = 0.9; me.leftMiddle.calcT = 0.8; me.head.rigTarget.at = [9, 9, 9]; me.head.rigTarget.turned = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
     me.leftHand.rigTarget.at = [8, 8, 8]; me.rightHand.rigTarget.at = [7, 7, 7]; me.transform.pos = [6, 6, 6]; me.transform.rot = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
@@ -1767,56 +1767,70 @@ if (turn("ghost")) {
     same("the network message is frozen even if changed right before it", [second.pos, second.rot, second.head, second.left, second.right, second.fingers], [before.root.pos, before.root.rot, before.head, before.left, before.right, before.curls]);
     same("after all of that the rig is still the frozen one", body(me), before);
     // Off and on again.
-    y(false, 3); y(true, 1); same("left Y turns it off again", [client.s.cmGhost, gh.on, gh.hasHooks], [false, false, false]);
+    x(false, 3); x(true, 1); same("left X turns it off again", [client.s.cmGhost, gh.on, gh.hasHooks], [false, false, false]);
     same("the menu item follows", ui.pages.CheatMods.items().find((i: any) => i.id === "cm.ghost").on(), false);
     same("the pose is restored", body(me), before);
     check("the coats are all back", me.parts.every((r: any, i: number) => r.sharedMaterial === coats[i]) && them.parts.every((r: any, i: number) => r.sharedMaterial === theirCoats[i]), me.parts.map((r: any) => r.sharedMaterial.name));
     // Now normal updates work again.
     me.transform.pos = [11, 2, 3]; me.rightIndex.calcT = 0.75; tick().call(me); const free = net(g);
     same("normal sync is back", [free.pos, free.fingers[0]], [[11, 2, 3], 0.75]);
-    y(false, 3); y(true, 1); same("and Y still toggles after a scene free", [client.s.cmGhost, gh.on], [true, true]);
-    y(false, 3); client.stop(); same("stop turns it off and gives everything back", [client.s.cmGhost, gh.on, gh.hasHooks, me.parts.every((r: any) => r.sharedMaterial === coats[me.parts.indexOf(r)])], [false, false, false, true]);
+    x(false, 3); x(true, 1); same("and X still toggles after a scene free", [client.s.cmGhost, gh.on], [true, true]);
+    x(false, 3); client.stop(); same("stop turns it off and gives everything back", [client.s.cmGhost, gh.on, gh.hasHooks, me.parts.every((r: any) => r.sharedMaterial === coats[me.parts.indexOf(r)])], [false, false, false, true]);
     quiet(t);
   }
 
-  // The menu with its default left hand still opens normally, and a Ghost picked there stays in step with Y.
+  // The menu keeps Y and the Ghost item stays in step with X.
   {
     const t = boot({}, g => g.embody(g.me, BONES, true)), { g, client, ui } = t, gh = client.ghost as any;
-    t.frames(30); const pins = F.pins;
+    t.frames(30);
     g.poller.leftControllerSecondaryButton = true; t.frames(20);
     same("opening the menu with Y does not turn Ghost on", [client.menu.visible, client.s.cmGhost, gh.on, gh.hasHooks], [true, false, false, false]);
     t.page("item:page.CheatMods", "item:cm.ghost");
     same("pressing the menu item turns it on", [client.s.cmGhost, gh.on, ui.pages.CheatMods.items().find((i: any) => i.id === "cm.ghost").on()], [true, true, true]);
     g.poller.leftControllerSecondaryButton = false; t.frames(40);
     same("letting go of Y closes the menu and keeps Ghost", [client.menu.visible, client.s.cmGhost, gh.on], [false, true, true]);
-    // After Ghost was used once, a short Y press toggles it.
-    g.poller.leftControllerSecondaryButton = true; t.frames(1);
-    same("Y turns it off again", [client.s.cmGhost, gh.on, ui.pages.CheatMods.items().find((i: any) => i.id === "cm.ghost").on()], [false, false, false]);
-    g.poller.leftControllerSecondaryButton = false; t.frames(40);
-    g.poller.leftControllerSecondaryButton = true; t.frames(1);
-    same("and on again", [client.s.cmGhost, gh.on, ui.pages.CheatMods.items().find((i: any) => i.id === "cm.ghost").on()], [true, true, true]);
-    g.poller.leftControllerSecondaryButton = false; t.frames(40);
+    // X on the left controller toggles it either way.
+    g.poller.leftControllerPrimaryButton = true; t.frames(1);
+    same("X turns it off again", [client.s.cmGhost, gh.on, ui.pages.CheatMods.items().find((i: any) => i.id === "cm.ghost").on(), client.menu.visible], [false, false, false, false]);
+    g.poller.leftControllerPrimaryButton = false; t.frames(5);
+    g.poller.leftControllerPrimaryButton = true; t.frames(1);
+    same("and on again", [client.s.cmGhost, gh.on, ui.pages.CheatMods.items().find((i: any) => i.id === "cm.ghost").on(), client.menu.visible], [true, true, true, false]);
+    g.poller.leftControllerPrimaryButton = false; t.frames(5);
     client.stop(); same("menu Ghost stop is clean", [client.s.cmGhost, gh.on, gh.hasHooks, t.file().cmGhost], [false, false, false, false]);
     quiet(t);
   }
 
+  // Quick Wheel on the left hand keeps its X. On the right hand X is free again.
+  {
+    const t = boot({ wheel: true }, g => g.embody(g.me, BONES, true)), { g, client } = t, gh = client.ghost as any;
+    t.frames(30);
+    g.poller.leftControllerPrimaryButton = true; t.frames(20);
+    same("quick wheel keeps left X", [gh.on, client.s.cmGhost], [false, false]);
+    g.poller.leftControllerPrimaryButton = false; t.frames(10);
+    client.s.rightHand = true;
+    g.poller.leftControllerPrimaryButton = true; t.frames(1);
+    same("left X works when the wheel is on the other hand", [gh.on, client.s.cmGhost], [true, true]);
+    g.poller.leftControllerPrimaryButton = false; t.frames(5);
+    client.stop(); quiet(t);
+  }
+
   // Turning it on and off many times does not lose a single pin.
   {
-    const t = boot({ rightHand: true }, g => g.embody(g.me, BONES, true)), { g, client } = t, gh = client.ghost as any;
+    const t = boot({}, g => g.embody(g.me, BONES, true)), { g, client } = t, gh = client.ghost as any;
     t.frames(30); const pins = F.pins;
-    const y = (down: boolean, n = 1) => { g.poller.leftControllerSecondaryButton = down; t.frames(n); };
-    for (let i = 0; i < 3; i++) { y(true); y(false); y(true); y(false); same(`ghost leaves no pins ${i}`, [gh.on, F.pins], [false, pins]); }
-    y(true); y(false); same("on still after all the toggles", [client.s.cmGhost, gh.on, F.pins > pins], [true, true, true]);
+    const x = (down: boolean, n = 1) => { g.poller.leftControllerPrimaryButton = down; t.frames(n); };
+    for (let i = 0; i < 3; i++) { x(true); x(false); x(true); x(false); same(`ghost leaves no pins ${i}`, [gh.on, F.pins], [false, pins]); }
+    x(true); x(false); same("on still after all the toggles", [client.s.cmGhost, gh.on, F.pins > pins], [true, true, true]);
     const onPins = F.pins; client.stop(); same("stop cleans up after the pins", [gh.on, gh.hasHooks, F.pins < onPins], [false, false, true]); quiet(t);
   }
 
   // Unloading, a map change and leaving the room all roll everything back. A dance keeps its local copy.
   {
-    const t = boot({ rightHand: true }, g => g.embody(g.me, BONES, true)), { g, client } = t, gh = client.ghost as any, me = g.me as any;
+    const t = boot({}, g => g.embody(g.me, BONES, true)), { g, client } = t, gh = client.ghost as any, me = g.me as any;
     const go = (n: number) => { for (let i = 0; i < n; i++) { g.flex(); t.frames(1); } };
-    go(30); const coats = me.parts.map((r: any) => r.sharedMaterial), pins = F.pins;
-    const y = () => { g.poller.leftControllerSecondaryButton = true; t.frames(1); g.poller.leftControllerSecondaryButton = false; t.frames(2); };
-    y(); same("on for the dance", [gh.on, gh.hasHooks], [true, true]);
+    go(30); const coats = me.parts.map((r: any) => r.sharedMaterial);
+    const x = () => { g.poller.leftControllerPrimaryButton = true; t.frames(1); g.poller.leftControllerPrimaryButton = false; t.frames(2); };
+    x(); same("on for the dance", [gh.on, gh.hasHooks], [true, true]);
     client.emotes.play("wave", Date.now()); go(60);
     same("a dance still shows its copy for you", [client.emotes.dancing, gh.on], ["wave", true]);
     const frozen = body(me); tick().call(me); const msg = net(g); same("but the ghost stays frozen on the network", [msg.pos, msg.fingers], [frozen.root.pos, frozen.curls]);
@@ -1825,11 +1839,11 @@ if (turn("ghost")) {
     same("a map change rolls Ghost back", [client.s.cmGhost, gh.on, gh.hasHooks], [false, false, false]);
     check("the coats are back after a map change", me.parts.every((r: any, i: number) => r.sharedMaterial === coats[i]));
     g.tagger.dead = false; t.frames(40);
-    y(); same("it can go on again after the map", [client.s.cmGhost, gh.on], [true, true]);
+    x(); same("it can go on again after the map", [client.s.cmGhost, gh.on], [true, true]);
     g.net.InRoom = false; t.frames(15);
     same("leaving the room rolls Ghost back", [client.s.cmGhost, gh.on, gh.hasHooks], [false, false, false]);
     check("the coats are back after leaving", me.parts.every((r: any, i: number) => r.sharedMaterial === coats[i]));
-    g.net.InRoom = true; t.frames(30); y(); same("on before unload", [gh.on, gh.hasHooks], [true, true]);
+    g.net.InRoom = true; t.frames(30); x(); same("on before unload", [gh.on, gh.hasHooks], [true, true]);
     client.stop();
     same("unloading rolls it back", [client.s.cmGhost, gh.on, gh.hasHooks], [false, false, false]);
     check("the coats are back after unload", me.parts.every((r: any, i: number) => r.sharedMaterial === coats[i]));
@@ -1838,12 +1852,12 @@ if (turn("ghost")) {
 
   // A game without the IK manager still works, just without that hook.
   {
-    const t = boot({ rightHand: true }, g => { F.classes.delete("GorillaIKMgr"); g.embody(g.me, BONES, true); }), { g, client } = t, gh = client.ghost as any;
+    const t = boot({}, g => { F.classes.delete("GorillaIKMgr"); g.embody(g.me, BONES, true); }), { g, client } = t, gh = client.ghost as any;
     t.frames(20); const before = body(g.me as any);
-    g.poller.leftControllerSecondaryButton = true; t.frames(1); g.poller.leftControllerSecondaryButton = false; t.frames(2);
+    g.poller.leftControllerPrimaryButton = true; t.frames(1); g.poller.leftControllerPrimaryButton = false; t.frames(2);
     same("on without the IK manager", [client.s.cmGhost, gh.on, gh.hasHooks], [true, true, true]);
     tick().call(g.me); same("the rest is still frozen", body(g.me as any), before);
-    g.poller.leftControllerSecondaryButton = true; t.frames(1); same("off without the IK manager", [client.s.cmGhost, gh.on, gh.hasHooks], [false, false, false]);
+    g.poller.leftControllerPrimaryButton = true; t.frames(1); same("off without the IK manager", [client.s.cmGhost, gh.on, gh.hasHooks], [false, false, false]);
     quiet(t); client.stop();
   }
 }
