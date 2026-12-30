@@ -145,6 +145,16 @@ export class Double {
     this.twins.set(nativeOf(from.body.obj).toString(), body);
     const bones = [from.head, ...from.arms.left.slice(1), ...from.arms.right.slice(1)];
     for (const b of bones) { const own = this.twin(b.obj); if (!own) throw new Error("a bone does not hang on the body"); this.moving.push({ tf: own.tf, from: (localNumbers(b.obj, "get_localRotation", 4) ?? [0, 0, 0, 1]) as Quat }); yield; }
+    // The game moves the hand bone on its own instead of hanging it on the forearm. On the copy it hangs on the forearm.
+    for (const [side, lowerAt, handAt] of [["left", 2, 3], ["right", 5, 6]] as const) {
+      const lower = this.moving[lowerAt].tf, hand = this.moving[handAt].tf;
+      if (!alive(hand.obj) || !alive(lower.obj)) continue;
+      const rest = qmul(conj(lower.rotation), hand.rotation), parent = call(hand.obj, "get_parent");
+      if (!alive(parent) || !nativeOf(parent).equals(nativeOf(lower.obj))) hang(hand.obj, lower.obj);
+      writeLocal(hand.obj, "set_localPosition", 3, (side === "left" ? this.frame.left : this.frame.right).short);
+      writeLocal(hand.obj, "set_localRotation", 4, rest);
+      this.moving[handAt].from = rest;
+    }
     for (const side of ["left", "right"] as const) for (const d of from.fingers[side]) {
       const bones: Tf[] = [], open: Quat[] = [], closed: Quat[] = [];
       if (d) for (let i = 0; i < d.bones.length; i++) { const twin = this.twin(d.bones[i].obj); if (twin) { bones.push(twin.tf); open.push(d.open[i] ?? [0, 0, 0, 1]); closed.push(d.closed[i] ?? [0, 0, 0, 1]); } }
