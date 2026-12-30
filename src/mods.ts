@@ -723,6 +723,7 @@ export function createPages(ctx: Context): { pages: Record<string, Page>; groups
         mod("cm.ironman", "Iron Man", "cmIronMan", "Hold left or right A to push sideways"),
         mod("cm.nofreeze", "No Tag Freeze", "cmNoFreeze", "Keeps you moving while you are tagged"),
         mod("cm.slide", "Slide Control", "cmSlide", "Perfect control on ice"),
+        mod("cm.ghost", "Ghost", "cmGhost", "Freeze your gorilla where you stand and turn it see-through; Y on the left controller toggles it"),
         mod("cm.tracers", "Player Tracers", "cmTracers", "Lines from your hand to every player"),
         mod("cm.esp", "Player ESP", "cmEsp", "Draws boxes around every player"),
       ],

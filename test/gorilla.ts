@@ -26,13 +26,17 @@ export function createGame() {
   };
   /** Gives a gorilla its real hands. The buttons of the game follow your own index fingers. */
   const grow = (rig: any) => { for (const side of ["left", "right"] as const) { paw(rig, side); if (rig === me) { tip[side].parts = [Follow.make({ transformToFollow: hang(rig[`${side}Index`].fingerBone3, [0, 0.024, 0]), offset: [0, 0.004, 0.002] })]; } } };
-  const IK = add("GorillaIK", { fields: ["leftUpperArm", "leftLowerArm", "leftHand", "rightUpperArm", "rightLowerArm", "rightHand", "initialUpperLeft", "initialLowerLeft", "initialUpperRight", "initialLowerRight"] });
+  const IK = add("GorillaIK", { fields: ["leftUpperArm", "leftLowerArm", "leftHand", "rightUpperArm", "rightLowerArm", "rightHand", "initialUpperLeft", "initialLowerLeft", "initialUpperRight", "initialLowerRight",
+    "headBone", "bodyBone", "targetLeft", "targetRight", "targetHead", "targetBodyRot", "lerpBodyRot", "leftElbowDirection", "lerpLeftElbowDirection", "rightElbowDirection", "lerpRightElbowDirection", "usingUpdatedIK", "renderDisplacement", "hasLeftOverride", "hasRightOverride", "leftOverrideWorldPos", "rightOverrideWorldPos"],
+    methods: { SkeletonUpdate: (_i) => {} } });
+  const ikSteps: ((m: any) => void)[] = [], skeletonSteps: ((i: any) => void)[] = [];
   /** Gives it a whole body with bones like the real one and three things to see and one that only its own eyes see. */
   const embody = (rig: any, table: typeof BONES = BONES, tells = false, low: V3 = [0, -0.3474, 0]) => {
     const made = new Map<string, any>(), rest = new Map<string, { pos: V3; rot: Quat }>(), kids: any[] = [];
     for (const [name, up, at, raw] of table) { const turned = raw.map(v => v / Math.hypot(...raw)) as Quat; made.set(name, hang(up ? made.get(up) : rig.transform, up ? at : low, turned)); const u = rest.get(up); rest.set(name, u ? { pos: add3(u.pos, rotate(u.rot, at)), rot: qmul(u.rot, turned) } : { pos: [0, 0, 0], rot: turned }); }
     rig.head = VRMap.make({ rigTarget: made.get("head") });
-    if (tells) { const b = (n: string) => made.get(n), q = (n: string) => made.get(n).turned; rig.ik = IK.make({ leftUpperArm: b("upper_arm_L"), leftLowerArm: b("forearm_L"), leftHand: b("hand_L"), rightUpperArm: b("upper_arm_R"), rightLowerArm: b("forearm_R"), rightHand: b("hand_R"), initialUpperLeft: q("upper_arm_L"), initialLowerLeft: q("forearm_L"), initialUpperRight: q("upper_arm_R"), initialLowerRight: q("forearm_R") }); }
+    if (tells) { const b = (n: string) => made.get(n), q = (n: string) => made.get(n).turned; rig.ik = IK.make({ leftUpperArm: b("upper_arm_L"), leftLowerArm: b("forearm_L"), leftHand: b("hand_L"), rightUpperArm: b("upper_arm_R"), rightLowerArm: b("forearm_R"), rightHand: b("hand_R"), initialUpperLeft: q("upper_arm_L"), initialLowerLeft: q("forearm_L"), initialUpperRight: q("upper_arm_R"), initialLowerRight: q("forearm_R"),
+      headBone: b("head"), bodyBone: b("body.002"), targetLeft: b("hand_L"), targetRight: b("hand_R"), targetHead: b("head"), targetBodyRot: [...q("body.002")], lerpBodyRot: [...q("body.002")], leftElbowDirection: [0, 0, 0], lerpLeftElbowDirection: [0, 0, 0], rightElbowDirection: [0, 0, 0], lerpRightElbowDirection: [0, 0, 0], usingUpdatedIK: false, renderDisplacement: [0, 0, 0], hasLeftOverride: false, hasRightOverride: false, leftOverrideWorldPos: [0, 0, 0], rightOverrideWorldPos: [0, 0, 0] }); }
     const angles = (q: Quat): V3 => { const [x, y, z] = ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as V3[]).map(v => rotate(q, v)), d = 180 / Math.PI; return [Math.asin(Math.max(-1, Math.min(1, -z[1]))) * d, Math.atan2(z[0], z[2]) * d, Math.atan2(x[1], y[1]) * d]; };
     for (const [side, S] of [["left", "L"], ["right", "R"]] as const) {
       const p = (n: string) => rest.get(`${n}_${S}`)!, out = sub(times(add3(p("f_index_01").pos, p("f_middle_01").pos), 0.5), p("hand").pos), raw = sub(p("f_index_01").pos, p("f_middle_01").pos), k = (raw[0] * out[0] + raw[1] * out[1] + raw[2] * out[2]) / length(out) ** 2, flat = sub(raw, times(out, k)), axis = times(flat, 1 / length(flat));
@@ -112,7 +116,7 @@ export function createGame() {
   Manager.statics.instance = mode;
   const fog = { on: true, ground: [0.5, 0.6, 0.7, 0.8] };
   add("UnityEngine.RenderSettings", { methods: { get_fog: stat(() => fog.on), set_fog: stat((v: boolean) => { fog.on = v; }) } });
-  add("UnityEngine.Shader", { methods: { GetGlobalColor: stat((n: string) => [...(n.includes("GameLight") ? shared.ambient : fog.ground)]), SetGlobalColor: stat((_n: string, c: number[]) => { fog.ground = c; }) } });
+  const ShaderK = add("UnityEngine.Shader", { fields: ["name"], methods: { Find: stat((n: string) => ["Sprites/Default", "Unlit/Transparent", "Legacy Shaders/Transparent/Diffuse", "UI/Default"].includes(n) ? ShaderK.make({ name: n }) : null), GetGlobalColor: stat((n: string) => [...(n.includes("GameLight") ? shared.ambient : fog.ground)]), SetGlobalColor: stat((_n: string, c: number[]) => { fog.ground = c; }) } });
   const shared = { ambient: [0.1, 0.1, 0.1, 1] };
   const lamps = add("GameLightingManager", { fields: ["customVertexLightingEnabled"], methods: { SetCustomDynamicLightingEnabled: (m, on) => { m.customVertexLightingEnabled = on; }, SetAmbientLightDynamic: (_m, c) => { shared.ambient = c; } } }); lamps.statics.instance = lamps.make({ customVertexLightingEnabled: false });
   const Words = add("TMPro.TMP_Text", { fields: ["name", "text"] }), texts = [["motdHeadingText", "MOTD"], ["motdBodyText", "NEWS"], ["COCBodyText_TitleData", "BE NICE"], ["ScoreText", "5"]].map(([name, text]) => Words.make({ name, text }));
@@ -137,7 +141,8 @@ export function createGame() {
   const Skin = add("UnityEngine.SkinnedMeshRenderer", { parent: Renderer, fields: ["name", "enabled", "sharedMaterial"], kinds: { GetComponent: ["System.Type"] }, methods: { ...seenBits, get_sharedMesh: r => r.mesh, set_sharedMesh: (r, m) => { r.mesh = m; }, get_bones: r => r.bones, set_bones: (r, b) => { r.bones = b; }, get_rootBone: r => r.root, set_rootBone: (r, b) => { r.root = b; }, set_updateWhenOffscreen: (r, v) => { r.always = v; } } });
   const Filter = add("UnityEngine.MeshFilter", { methods: { get_sharedMesh: f => f.mesh, set_sharedMesh: (f, m) => { f.mesh = m; } } });
   add("UnityEngine.LayerMask", { methods: { NameToLayer: stat((n: string) => (n === "NoMirror" ? 9 : -1)) } });
-  const MeshR = add("UnityEngine.MeshRenderer", { parent: Renderer, fields: ["name", "enabled", "sharedMaterial"], kinds: { GetComponent: ["System.Type"] }, methods: seenBits }), Mat = new Klass("Material", { fields: ["name"] });
+  const MeshR = add("UnityEngine.MeshRenderer", { parent: Renderer, fields: ["name", "enabled", "sharedMaterial"], kinds: { GetComponent: ["System.Type"] }, methods: seenBits }),
+    Mat = add("UnityEngine.Material", { fields: ["name", "color", "mainTexture", "shader"], kinds: { ".ctor": ["ref"] }, methods: { ".ctor": (_m, _s) => {}, SetColor: (m, _n, c) => { m.color = [...c]; }, set_renderQueue: (_m, _q) => {}, set_hideFlags: (_m, _f) => {}, SetTexture: (m, _n, t) => { m.mainTexture = t; }, set_mainTexture: (m, t) => { m.mainTexture = t; } } });
   const thing = (name: string, mat = "atlas", enabled = true) => MeshR.make({ name, enabled, sharedMaterial: Mat.make({ name: mat }) });
   const scenery = [thing("treeTrunk"), thing("smallleaves"), thing("UnityTempFile-12", "leaves_green"), thing("Leaf Hat"), thing("PlayerLeaves"), thing("fallleaves", "x", false), thing("ground")];
   add("UnityEngine.Object", { methods: { DontDestroyOnLoad: stat((_o: any) => {}), Destroy: stat((o: any) => { const i = born.indexOf(o); if (i >= 0) { born.splice(i, 1); o.dead = true; } }), FindObjectsOfType: stat((t: any, _all: boolean) => (t === Words ? texts : scenery)) } });
@@ -192,12 +197,14 @@ export function createGame() {
   const physics = add("UnityEngine.Physics", { kinds: { CheckSphere: [...ball, ...rest], OverlapSphere: [...ball, ...rest], OverlapSphereNonAlloc: [...ball, "UnityEngine.Collider[]", ...rest] }, methods: { Raycast: stat((a: V3, b: V3, out: any, far: number, mask: number, kind: number) => ray(a, b, out, far, mask, kind)),
     CheckSphere: stat((p: V3, r: number, mask: number, kind: number) => { rays.masks.add(mask); rays.kind.add(kind); return touches(p, r); }), OverlapSphere: stat((p: V3, r: number, mask: number, kind: number) => hits(p, r, mask, kind)), OverlapSphereNonAlloc: stat((p: V3, r: number, room: any[], mask: number, kind: number) => { const all = hits(p, r, mask, kind).slice(0, room.length); all.forEach((v, i) => { room[i] = v; }); return all.length; }) } });
   add("UnityEngine.Collider", {});
+  const IKManager = add("GorillaIKMgr", { methods: { LateUpdate: (m) => { for (const step of ikSteps) step(m); } } }), ikManager = IKManager.make({});
+  (IK.methods.SkeletonUpdate as any).body = (ik: any) => { for (const step of skeletonSteps) step(ik); };
   const xr = { left: false, right: false, buttons: new Set<string>() };
   add("UnityEngine.XR.InputDevices", { methods: { GetDeviceAtXRNode: stat((n: number) => ({ readU64: () => n })), TryGetFeatureValue_bool: stat((id: number, u: string, out: any) => { out.writeU8(+(u === "SecondaryButton" ? (id === 4 ? xr.left : xr.right) : xr.buttons.has(`${id}${u}`))); return true; }) } });
   (globalThis as any).Memory = { alloc: () => { let v = 0, id = 0; const box: any = { far: 0, writePointer: () => box, writeU64: () => box, writeS32: (n: number) => { id = n; }, writeU8: (n: number) => { v = n; }, readU8: () => v, add: () => box, readFloat: () => box.far, readS32: () => id, readPointer: () => box.ptr ?? null }; return box; } };
 
   /** The room answers now. */
   const answer = () => { for (const a of answers.splice(0)) a(); };
-  return { grow, embody, born, flex, paws, solid, Water, Climb, Floor, Rig, grey, Wear, mic, restarts, shared, lamps, texts, sounds, told, answer, Photon, mode, TagManager, fog, scenery, thing, maps, screen, pipe, eyeScale, wire, walls, rays, physics, touch, seen, me, rigs, free, player, hand, tip, eyes, tagger, poller, net, photon, board, day, Day, Body, xr, canvas, time, Line, Stats,
+  return { grow, embody, born, flex, paws, solid, Water, Climb, Floor, Rig, grey, Wear, mic, restarts, shared, lamps, texts, sounds, told, answer, Photon, mode, TagManager, fog, scenery, thing, maps, screen, pipe, eyeScale, wire, walls, rays, physics, touch, seen, me, rigs, free, player, hand, tip, eyes, tagger, poller, net, photon, board, day, Day, Body, xr, canvas, time, Line, Stats, ikManager, ikSteps, skeletonSteps,
     active: (r: any[]) => { classes.get("VRRigCache")!.statics.ActiveRigs = r; }, voice: (r: any, on: boolean) => { r.rigContainer.Voice.IsSpeaking = on; } };
 }

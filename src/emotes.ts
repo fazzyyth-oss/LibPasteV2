@@ -49,6 +49,7 @@ export class Emotes {
   private stage: Layer | null = null; private fruit: Layer | null = null; private heap = new Heap();
   private ready = new Set<string>(); private mixer: { key: string; id: string; n: number; work: Generator<void, Float32Array> } | null = null;
   private net = new NetDance();
+  private netPaused = false;
   private refused = 0;
   /** The one that the stick points at or -1. */
   pick = -1;
@@ -71,7 +72,12 @@ export class Emotes {
 
   private get side(): Side { return this.s.emoteStick === 1 ? "right" : "left"; }
 
+  /** Ghost keeps the real rig for itself, so a dance stays on the copy for now. */
+  pauseNet() { this.netPaused = true; this.net.hold(null); }
+  resumeNet() { this.netPaused = false; }
+
   stop() {
+    this.netPaused = false;
     this.net.stop();
     this.close(); this.mine?.double.release(); this.mine = null; this.told = null;
     for (const d of this.others.values()) d.double.release(); this.others.clear(); this.done.clear();
@@ -155,7 +161,7 @@ export class Emotes {
     }
     if (this.told && !this.mine) this.told = null;
     if (this.mine) { if (this.mine.double.alive && head) this.step(this.mine, now, head); else { this.mine.double.release(); this.mine = null; this.told = null; } }
-    this.net.hold(this.mine && this.mine.born && !this.mine.over ? this.mine.double.netPose(this.mine.last) : null);
+    this.net.hold(!this.netPaused && this.mine && this.mine.born && !this.mine.over ? this.mine.double.netPose(this.mine.last) : null);
     if (head) this.watch(now, players, head);
     const shows = [...(this.mine ? [this.mine] : []), ...this.others.values()].filter(d => d.born);
     this.mixBeats(shows);

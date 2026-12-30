@@ -57,7 +57,7 @@ export const DEFAULTS = {
   /** Client-side extras on the CheatMods page. */
   cmFly: false, cmFlyMode: 0, cmNoclip: false, cmArms: 0, cmSpeed: false, cmGravity: 0,
   cmUpDown: false, cmDash: false, cmIronMan: false, cmNoFreeze: false, cmSlide: false,
-  cmTracers: false, cmEsp: false,
+  cmGhost: false, cmTracers: false, cmEsp: false,
 
   ...(Object.fromEntries(FX.map(f => [f, false])) as Record<(typeof FX)[number], boolean>),
   ...(Object.fromEntries(PRACTICE.map(f => [f, false])) as Record<(typeof PRACTICE)[number], boolean>),

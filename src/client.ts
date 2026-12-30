@@ -23,6 +23,7 @@ import { lookOf, MENU, menuNote, Peers } from "./peers.ts";
 import { DANCE, danceFor, EXTRA, extraFor, PLACE, placeFor, TAG, tagFor } from "./share.ts";
 import { Clips } from "./clips.ts";
 import { Cheats } from "./cheats.ts";
+import { GhostMode } from "./ghost.ts";
 import { Skies } from "./dome.ts";
 import { MapLight } from "./maplight.ts";
 import { readable } from "./type.ts";
@@ -86,6 +87,7 @@ export class Client {
   readonly skies: Skies;
   readonly clips: Clips;
   readonly cheats: Cheats;
+  readonly ghost: GhostMode;
   readonly light: MapLight;
   private shown = false;
   readonly fun: Fun;
@@ -201,6 +203,11 @@ export class Client {
     this.knives = new Knives(this.s, world);
     this.emotes = new Emotes(this.s, world);
     this.emotes.onFail = text => { if (this.menu.visible) this.ui.say(text); else this.tell(text, "bad", Date.now(), 3500); };
+    this.ghost = new GhostMode(this.s, world, {
+      beforeEnable: () => this.emotes.pauseNet(),
+      afterDisable: () => this.emotes.resumeNet(),
+      onChange: on => { this.look++; this.ui.dirty = true; this.hudAt = 0; this.saveAt ||= Date.now() + 700; if (this.menu.visible) this.ui.say(on ? "Ghost on" : "Ghost off"); },
+    });
     this.gun = new Gun(this.s, world, this.checker);
     this.lidar = new Lidar(this.s, world);
     this.wheel = new Wheel(this.ui, this.s, world);
@@ -236,6 +243,7 @@ export class Client {
 
   /** Takes everything out of the game again. */
   stop() {
+    this.ghost.stop();
     if (this.saveAt) this.write();
     this.menu.destroy();
     this.fx.stop();
@@ -297,6 +305,7 @@ export class Client {
     const ready = this.part("game", begin, () => this.world.begin(begin, this.fps));
     if (!ready) {
       this.rest.all = begin + 500; this.wasReady = false;
+      this.part("ghost off", begin, () => this.ghost.rollback());
       // Nobody knows what room comes next.
       this.part("soundboard", begin, () => this.clips.stop(begin));
       if (this.allowed) { this.allowed = false; this.part("practice", begin, () => this.practice.stop()); this.part("scenery", begin, () => this.scenery(false)); this.part("map light", begin, () => this.light.stop()); this.part("lidar", begin, () => this.lidar.stop()); }
@@ -339,6 +348,7 @@ export class Client {
     this.part("knives", begin, () => this.knives.frame(begin, this.players, this.menu.visible, this.menu.visible && !this.s.dock ? (this.s.rightHand ? "right" : "left") : null, this.wheel.visible, key => this.emotes.hides(key)));
     if (this.part("menus of others", begin, () => { this.peers.frame(begin, this.players, !!this.room); return true; }) !== true) this.part("menus of others off", begin, () => this.peers.stop());
     this.part("fun", begin, () => this.fun.frame(begin, this.players, (this.menu.visible && !this.s.dock) || this.games.using(this.s.rightHand ? "right" : "left")));
+    this.part("ghost", begin, () => this.ghost.frame(begin));
     this.part("tag feed", begin, () => this.kills.frame(begin, this.players, this.allowed));
     this.part("tags", begin, () => this.drawTags(begin));
     if (this.part("hello", begin, () => { const busy = this.greeter.busy, asked = this.greeter.waiting; this.greeter.frame(begin, this.menu.visible); if (busy !== this.greeter.busy) this.hudAt = 0; if (asked && !this.greeter.waiting && this.hello !== "join") { this.hello = "join"; this.saveAt ||= begin + 700; } return true; }) !== true) this.part("hello off", begin, () => this.greeter.stop());

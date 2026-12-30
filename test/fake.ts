@@ -147,8 +147,9 @@ export function loose() {
 }
 export function deep(o: any, _klass: string, name: string, what: string, value?: any) { const f = classOf(o).fn(name, what === "get" ? 0 : 1); if (!f) throw new Error(`${name} not found`); return what === "get" ? f.call(o) : f.call(o, value); }
 export function deepNumbers(o: any, _klass: string, name: string, count: number, value?: number[]): number[] {
-  if (value) { bad(value); if (value.length !== count) throw new Error("wrong count"); if (name === "set_localPosition") o.at = value; else if (name === "set_localRotation") o.turned = value; else if (name === "set_localScale") o.size = value[0]; else throw new Error(name); return value; }
-  if (name === "get_localPosition") return [...(o.at ?? o.pos)]; if (name === "get_localRotation") return [...(o.turned ?? o.rot)]; const s = name === "get_localScale" ? o.size : grown(o); return [s, s, s];
+  const local = !!o.up;
+  if (value) { bad(value); if (value.length !== count) throw new Error("wrong count"); if (name === "set_localPosition") { if (local) o.at = value; else o.pos = value; } else if (name === "set_localRotation") { if (local) o.turned = value; else o.rot = value; } else if (name === "set_localScale") o.size = value[0]; else throw new Error(name); return value; }
+  if (name === "get_localPosition") return local ? [...o.at] : [...o.pos]; if (name === "get_localRotation") return local ? [...o.turned] : [...o.rot]; const s = name === "get_localScale" ? (o.size ?? 1) : grown(o); return [s, s, s];
 }
 export const transformOf = (o: any) => { const t = o?.klass === Transform ? o : alive(o) ? o.transform : null; return alive(t) ? new Tf(t) : null; };
 export const layers = new Set<Layer>();
