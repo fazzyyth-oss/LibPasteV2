@@ -66,6 +66,7 @@ export function createGame() {
     "syncPos", "grabbedRopeIndex", "mountedMovingSurfaceId", "hoverboardVisual", "leftHandLink", "rightHandLink", "zoneEntity", "cosmeticSet", "taggedById", "inTryOnRoom", ...["left", "right"].flatMap(s => ["Index", "Middle", "Thumb"].map(n => s + n))], kinds: { GetComponent: ["System.Type"], GetComponentInChildren: ["System.Type"], IsItemAllowed: ["System.String"] },
     methods: {
       GetComponent: (_r, _t) => null, GetComponentInChildren: (r, _t) => r.ik ?? null, get_gameObject: r => r.node, PlayHandTapLocal: (_r, sound, left, volume) => { seen.taps.push([sound, left, volume]); }, IsItemAllowed: (r, name) => r._playerOwnedCosmetics.has(name),
+      PostTick: (_r) => {},
       OnSerializeWrite: (r, _stream, _info) => {
         const loc = (t: any) => ({ pos: [...(t.at ?? t.pos ?? [0, 0, 0])], rot: [...(t.turned ?? t.rot ?? [0, 0, 0, 1])] });
         seen.net.push({ pos: [...r.transform.pos], rot: [...r.transform.rot], head: r.head?.rigTarget ? loc(r.head.rigTarget) : null, left: r.leftHand?.rigTarget ? loc(r.leftHand.rigTarget) : null, right: r.rightHand?.rigTarget ? loc(r.rightHand.rigTarget) : null, fingers: ["rightIndex", "rightMiddle", "rightThumb", "leftIndex", "leftMiddle", "leftThumb"].map(n => r[n]?.calcT) });
