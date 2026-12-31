@@ -42,6 +42,9 @@ export class Fun {
 
   constructor(private s: Settings, private world: World) { this.tagAwp = new TagAwp(s, world); }
 
+  /** The AWP sound that Tag Gun shares with TagAWP. */
+  get awpSound() { return this.tagAwp.sound; }
+
   stop() {
     this.tagAwp.stop();
     for (const l of [...this.boops.map(b => b.layer), ...this.spare, this.ball]) l?.destroy();

@@ -58,13 +58,15 @@ export class Knives {
   /** The knife seen from the hand that holds it right now. */
   private grab: Pose | null = null;
   private fresh: Fix | null = null;
+  /** True while Tag Gun hides your own knife. */
+  private hidingOwn = false;
   /** The ones that somebody threw and the sparks when two of them touch. */
   readonly tosses: Tosses; readonly clash = new Clash();
 
   constructor(private s: Settings, private world: World) { this.tosses = new Tosses(s, world, (what, loud) => { if (s.knifeSound) this.ring(what, loud * LOUD); }); }
 
   /** What other people get to know. */
-  get mine(): Knife | null { const { s } = this, fix = this.fix; return s.knife ? { kind: KINDS[s.knifeKind].id, skin: PAINTS[s.knifeSkin].id, side: this.side, grip: s.knifeGrip, ...(fix ? { fix } : {}) } : null; }
+  get mine(): Knife | null { if (this.s.cmTagGun) return null; const { s } = this, fix = this.fix; return s.knife ? { kind: KINDS[s.knifeKind].id, skin: PAINTS[s.knifeSkin].id, side: this.side, grip: s.knifeGrip, ...(fix ? { fix } : {}) } : null; }
   private get side(): Side { return this.s.knifeHand === 0 ? "right" : "left"; }
 
   // ---- your own place for it ---
@@ -74,7 +76,16 @@ export class Knives {
   get fix(): Fix | null { return this.fresh ?? readPlace(this.s.knifeFix.find(l => l.startsWith(this.id))?.slice(this.id.length)); }
   set fix(fix: Fix | null) { const { s, id } = this, text = fix && fix.some(v => v) ? placeFor(fix) : null; s.knifeFix = [...s.knifeFix.filter(l => !l.startsWith(id)), ...(text ? [id + text] : [])]; this.fresh = null; }
 
-  stop() { for (const key of [...this.held.keys()]) this.drop(key); this.tosses.stop(); this.clash.stop(); this.keep(); this.pressed = 0; this.moving = false; this.grab = this.fresh = null; }
+  stop() { for (const key of [...this.held.keys()]) this.drop(key); this.tosses.stop(); this.clash.stop(); this.keep(); this.pressed = 0; this.moving = false; this.grab = this.fresh = null; this.hidingOwn = false; }
+
+  /** Drops your own knife and everything it threw while Tag Gun is in your hand. Other players keep theirs. */
+  private clearOwn() {
+    for (const [key, h] of [...this.held]) if (h.key === "me") this.drop(key);
+    this.pressed = 0; this.used = false; this.moving = false; this.grab = null; this.fresh = null;
+    this.tosses.stop(); this.clash.stop();
+    this.changed = true;
+    this.keep();
+  }
 
   private drop(key: string, stays = false) {
     const h = this.held.get(key); if (!h) return;
@@ -99,6 +110,7 @@ export class Knives {
   private start(h: Held, move: Move, n: number, now: number, grip: number) { if (move === "spin" && throws(h.kind, grip, n) && h.up[1] < 0.4) n = 0; h.from = h.last; h.fromAt = now; h.move = move; h.n = n; h.at = now; h.heard = -1; h.cues = h.key === "me" ? cues(h.kind, grip, move, n) : []; }
   /** Plays a move on your own knife. */
   play(move: Move, now: number) {
+    if (this.s.cmTagGun) return;
     if (this.s.knife && move !== "draw") this.trick = { move, n: ((this.trick?.n ?? -1) + 1) % 10 };
     for (const h of this.held.values()) if (h.key === "me") this.start(h, move, this.trick?.n ?? 0, now, this.s.knifeGrip);
   }
@@ -106,8 +118,11 @@ export class Knives {
   /** menu is the hand that the menu sits on right now. */
   frame(now: number, players: Player[], open: boolean, menu: Side | null, wheel: boolean, away: (key: string) => boolean = () => false) {
     const { s, world } = this, head = world.head();
+    const hideOwn = !!s.cmTagGun;
+    if (hideOwn) { if (!this.hidingOwn) { this.hidingOwn = true; this.clearOwn(); } }
+    else this.hidingOwn = false;
     if (!s.knife && !s.knifeOthers && !this.held.size && !this.tosses.count && !this.clash.count) return;
-    if (head && s.knife) {
+    if (head && s.knife && !hideOwn) {
       this.button(now, open || wheel || this.moving);
       // One sound per frame until all of them are there.
       if (s.knifeSound && this.ready < STEEL.length) this.ring(STEEL[this.ready++], 0);

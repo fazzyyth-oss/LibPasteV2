@@ -7,7 +7,7 @@ import { classes, hang, Klass, loose, place, stat } from "./fake.ts";
 export function createGame() {
   classes.clear();
   const add = (name: string, spec: ConstructorParameters<typeof Klass>[1]) => { const k = new Klass(name, spec); classes.set(name, k); return k; };
-  const seen = { taps: [] as any[], buzz: [] as any[], urls: [] as string[], left: 0, joined: [] as string[], sent: [] as any[], presses: [] as any[], frame: 0, net: [] as any[] };
+  const seen = { taps: [] as any[], buzz: [] as any[], urls: [] as string[], left: 0, joined: [] as string[], sent: [] as any[], presses: [] as any[], tags: [] as any[], frame: 0, net: [] as any[] };
 
   const VRMap = new Klass("VRMap", { fields: ["rigTarget"] });
   // The bones point along y like the ones of the real gorilla and close around x.
@@ -111,7 +111,14 @@ export function createGame() {
   const PhotonRoom = new Klass("Room", { fields: ["Name", "PlayerCount", "MaxPlayers", "IsVisible"] });
   const photon = add("Photon.Pun.PhotonNetwork", { statics: { LocalPlayer: me.Creator.PlayerRef, CurrentRoom: PhotonRoom.make({ Name: "JT98", PlayerCount: 4, MaxPlayers: 10, IsVisible: false }) }, methods: { GetPing: stat(() => 43), Disconnect: stat(() => { seen.left++; }) } });
 
-  const Manager = add("GorillaGameManager", {}), TagManager = add("GorillaTagManager", { parent: Manager, fields: ["currentInfected", "currentIt", "isCurrentlyTag", "slowJumpLimit", "fastJumpLimit"] });
+  const Manager = add("GorillaGameManager", {}), TagManager = add("GorillaTagManager", { parent: Manager, fields: ["currentInfected", "currentIt", "isCurrentlyTag", "slowJumpLimit", "fastJumpLimit"], methods: {
+    LocalCanTag: (m, my, other) => {
+      if (m.isCurrentlyTag) { if (my === m.currentIt) return my !== other; return false; }
+      if (m.currentInfected.includes(my)) return !m.currentInfected.includes(other);
+      return false;
+    },
+    LocalTag: (_m, tagged, tagging, _body, _left) => { seen.tags.push([tagged, tagging]); },
+  } });
   const mode = TagManager.make({ currentInfected: [], currentIt: null, isCurrentlyTag: false, slowJumpLimit: 6.5, fastJumpLimit: 8.5 }), grey = add("GreyZoneManager", { fields: ["GreyZoneActive"] }).make({ GreyZoneActive: false }); classes.get("GreyZoneManager")!.statics.Instance = grey;
   Manager.statics.instance = mode;
   const fog = { on: true, ground: [0.5, 0.6, 0.7, 0.8] };

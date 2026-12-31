@@ -1862,12 +1862,316 @@ if (turn("ghost")) {
   }
 }
 
+if (turn("taggun")) {
+  // The switch and the menu item.
+  {
+    const t = boot({}), { client, ui } = t;
+    same("Tag Gun starts off", [client.s.cmTagGun, client.tagGun.on], [false, false]);
+    same("no gun at first", [t.layer("LibPasteTagGun").length, t.layer("LibPasteTagGunBolt").length], [0, 0]);
+    t.open(); t.page("item:page.CheatMods");
+    const item = ui.pages.CheatMods.items().find((i: any) => i.id === "cm.tagGun");
+    same("the menu item", [item?.label, item?.on()], ["Tag Gun", false]);
+    check("with an English description", typeof item?.tip === "string" && /AWP|trigger|tag/i.test(item.tip), item?.tip);
+    t.poke("item:cm.tagGun");
+    same("pressing it turns Tag Gun on", [client.s.cmTagGun, client.tagGun.on, item.on()], [true, true, true]);
+    t.frames(3);
+    check("the gun is drawn", t.layer("LibPasteTagGun").length === 1 && t.layer("LibPasteTagGunBolt").length === 1);
+    t.poke("item:cm.tagGun");
+    same("pressing it again turns it off", [client.s.cmTagGun, client.tagGun.on, item.on()], [false, false, false]);
+    t.frames(3);
+    same("the layers are gone", [t.layer("LibPasteTagGun").length, t.layer("LibPasteTagGunBolt").length], [0, 0]);
+    check("nothing stays after stop", (client.stop(), F.layers.size === 0));
+    quiet(t);
+  }
+
+  // The model in the right hand: low poly AWP colors and shape, follows the palm, scales, yields to the right menu.
+  {
+    const t = boot({ cmTagGun: true, wheel: false }), { g, client, world } = t;
+    t.frames(60);
+    const gun = () => t.layer("LibPasteTagGun")[0], bolt = () => t.layer("LibPasteTagGunBolt")[0];
+    check("gun and bolt are visible", !!gun() && !!bolt());
+    const mesh = gun().last!;
+    check("low poly mesh with real geometry", mesh.count > 120 && mesh.indices > 500, [mesh.count, mesh.indices]);
+    const min: V3 = [Infinity, Infinity, Infinity], max: V3 = [-Infinity, -Infinity, -Infinity];
+    let olive = 0, black = 0, steel = 0, lens = 0;
+    for (let i = 0; i < mesh.count; i++) {
+      const p: V3 = [mesh.verts[i * 3], mesh.verts[i * 3 + 1], mesh.verts[i * 3 + 2]];
+      for (let j = 0; j < 3; j++) { min[j] = Math.min(min[j], p[j]); max[j] = Math.max(max[j], p[j]); }
+      const r = mesh.colors[i * 4], gg = mesh.colors[i * 4 + 1], b = mesh.colors[i * 4 + 2];
+      if (gg > r * 1.12 && gg > b * 1.35) olive++;
+      else if (Math.max(r, gg, b) < 0.22) black++;
+      else if (Math.abs(r - gg) < 0.08 && Math.abs(gg - b) < 0.08 && r > 0.25) steel++;
+      if (b > r * 1.35 && b > gg * 1.05 && b > 0.2) lens++;
+    }
+    check("long shape with stock and barrel", max[2] - min[2] > 0.55 && min[2] < -0.15 && max[2] > 0.35 && max[1] > 0.08, { min, max });
+    check("olive body, black barrel, steel bolt and scope glass", olive > 20 && black > 20 && steel > 4 && lens > 0, { olive, black, steel, lens });
+    const palm = world.palm("me", "right")!;
+    const layer = gun(), inside = palm.fist.place([0, -0.008, 0.012], [0, 0, 0, 1]);
+    const want = rotate(qmul(palm.rot, inside.rot), [0, 0, 1]);
+    check("attached near the right palm", length(sub(layer.tf.position, palm.pos)) < 0.25, [layer.tf.position, palm.pos]);
+    check("barrel follows the right hand", dot(rotate(layer.tf.rotation, [0, 0, 1]), want) > 0.9999);
+    const rel = () => { const p = world.palm("me", "right")!; return rotate(conj(p.rot), sub(gun().tf.position, p.pos)); };
+    const before = rel();
+    const rig = g.me.rightHand.rigTarget;
+    rig.pos = add(rig.pos, [0.1, -0.05, 0.08]); rig.rot = qmul(rig.rot, euler([12, -30, 20])); t.frames(3);
+    check("moves and turns with the palm", length(sub(rel(), before)) < 0.002, [rel(), before]);
+    const size0 = (gun().tf.obj as any).size;
+    g.me.rightHand.rigTarget.size = 0.5; g.me.scaleFactor = 0.5; t.frames(3);
+    check("scales with a small gorilla", Math.abs((gun().tf.obj as any).size - size0 / 2) < 1e-6, [(gun().tf.obj as any).size, size0]);
+    g.me.rightHand.rigTarget.size = 1; g.me.scaleFactor = 1; t.frames(2);
+    // The menu on the right hand hides the gun like another held item.
+    client.s.rightHand = true; g.poller.rightControllerSecondaryButton = true; t.frames(20);
+    same("menu is open on the right", [client.menu.visible, t.layer("LibPasteTagGun").length, t.layer("LibPasteTagGunBolt").length], [true, 0, 0]);
+    g.poller.rightControllerSecondaryButton = false; t.frames(10);
+    check("gun comes back when the menu closes", t.layer("LibPasteTagGun").length === 1 && t.layer("LibPasteTagGunBolt").length === 1);
+    quiet(t); client.stop(); same("stop cleans the gun", F.layers.size, 0);
+  }
+
+  // Recoil and bolt cycle settle back to the exact same hand pose.
+  {
+    const t = boot({ cmTagGun: true, wheel: false }), { g, client } = t;
+    t.frames(40);
+    const gun = () => t.layer("LibPasteTagGun")[0], bolt = () => t.layer("LibPasteTagGunBolt")[0];
+    const restPos = [...gun().tf.position] as V3, restRot = [...gun().tf.rotation] as Quat, boltPos = [...bolt().tf.position] as V3, boltRot = [...bolt().tf.rotation] as Quat;
+    g.poller.rightControllerIndexFloat = 1; t.frames(1); g.poller.rightControllerIndexFloat = 0;
+    t.frames(2);
+    check("a shot kicks the gun", length(sub(gun().tf.position, restPos)) > 0.001 && dot(rotate(gun().tf.rotation, [0, 0, 1]), rotate(restRot, [0, 0, 1])) < 0.9999, [gun().tf.position, restPos]);
+    const qsame = (a: Quat, b: Quat) => Math.abs(a.reduce((n, v, i) => n + v * b[i], 0)) > 0.99999;
+    t.frames(8);
+    check("the bolt slides and lifts", length(sub(bolt().tf.position, boltPos)) > 0.004 && !qsame(bolt().tf.rotation, boltRot), [bolt().tf.position, boltPos]);
+    t.frames(30);
+    check("the gun returns to where it was", length(sub(gun().tf.position, restPos)) < 1e-5 && qsame(gun().tf.rotation, restRot), [gun().tf.position, restPos, gun().tf.rotation, restRot]);
+    check("the bolt returns too", length(sub(bolt().tf.position, boltPos)) < 1e-5 && qsame(bolt().tf.rotation, boltRot));
+    quiet(t); client.stop();
+  }
+
+  // While Tag Gun is on your own knife is completely hidden, but other knives and the knife setting stay.
+  {
+    const t = boot({ knife: true, knifeKind: 2, wheel: false, haptics: false }, g => {
+      g.rigs[1].Creator.PlayerRef.CustomProperties.set(TAG, tagFor("3.13", null, { kind: "huntsman", skin: "fade", side: "left", grip: 0 }));
+    });
+    const { g, client } = t, k = client.knives as any, all = () => t.layer("LibPasteKnife"), go = (n: number) => { for (let i = 0; i < n; i++) { g.flex(); t.frames(1); } };
+    go(320);
+    same("own and another person's knife show", [all().length, k.held.has("me right"), !!k.mine], [2, true, true]);
+    const mine = k.mine, trick = k.trick;
+    const hand = g.me.rightHand.rigTarget, home = [...hand.pos] as V3, grip = (v: number) => { g.poller.rightControllerGripFloat = v; };
+    const swing = (step: V3, n = 8, long = 20) => { hand.pos = [...home]; go(8); grip(1); go(long); for (let i = 0; i < n; i++) { hand.pos = add(hand.pos, step); go(1); } grip(0); go(1); };
+    g.solid.floor = home[1] - 0.9; go(10); swing([0, 0.01, -0.06]); go(2);
+    check("a thrown knife is out first", k.tosses.count > 0, k.tosses.count);
+    hand.pos = [...home];
+    client.s.cmTagGun = true; go(3);
+    same("knife settings are untouched", [client.s.knife, client.s.knifeKind, client.s.knifeHand], [true, 2, 0]);
+    same("own knife, tricks, trail and thrown knives are gone", [k.held.has("me right"), [...k.held.values()].some((h: any) => h.key === "me"), k.tosses.count, t.layer("LibPasteDrip").length, all().length], [false, false, 0, 0, 1]);
+    same("the knife is not shared while the gun is out", k.mine, null);
+    g.poller.rightControllerPrimaryButton = true; go(60); g.poller.rightControllerPrimaryButton = false; go(2);
+    k.play("inspect", Date.now()); go(2);
+    same("buttons and tricks do nothing", [k.trick, k.held.has("me right"), t.layer("LibPasteSwish").length, all().length], [trick, false, 0, 1]);
+    client.s.knifeButton = 2; swing([0, 0.01, -0.06]); go(2);
+    same("it can not be thrown with the gun out", [k.tosses.count, k.held.has("me right")], [0, false]);
+    client.s.cmTagGun = false; client.s.knifeButton = 0; go(120);
+    same("the knife comes back the same", [client.s.knife, k.mine, k.held.has("me right"), all().length], [true, mine, true, 2]);
+    client.s.knife = false; go(5); client.s.cmTagGun = true; go(3); client.s.cmTagGun = false; go(20);
+    same("a knife that was off stays off", [client.s.knife, k.held.has("me right"), all().length], [false, false, 1]);
+    quiet(t); client.stop(); same("no knife or gun stays", F.layers.size, 0);
+  }
+
+  // Shooting: real tag request, confirmation before sound, misses quiet, one shot per press, menu/not-ready gate.
+  function setup(report?: (g: any, target: any, sound: any) => void, extra: Record<string, any> = {}) {
+    const reports: any[] = [];
+    let sound: any = null, hookIgnored = false;
+    const t = boot({ cmTagGun: true, wheel: false, ...extra }, g => {
+      const Mode = new F.Klass("GorillaGameModes.GameMode", { kinds: { ReportTag: ["ref"] } });
+      Mode.methods.ReportTag = new F.Fn(Mode, "ReportTag", F.stat((target: any) => {
+        reports.push(target);
+        if (report) report(g, target, sound);
+        else {
+          if (g.mode.isCurrentlyTag) g.mode.currentIt = target;
+          else if (!g.mode.currentInfected.includes(target)) g.mode.currentInfected.push(target);
+        }
+      }));
+      F.classes.set("GorillaGameModes.GameMode", Mode);
+    });
+    const { g, client, world } = t;
+    const fist = Fist.of(SPARE.right)!;
+    (world as any).palm = () => ({ pos: [0, 1, 0], rot: [0, 0, 0, 1], size: 1, fist, real: true });
+    t.frames(3);
+    const awp = (client.fun as any).tagAwp;
+    const samples = new Float32Array(2400);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.sin(i * 0.05) * 0.1;
+    const clip = awp.speaker.clip(samples);
+    awp.clip = clip; awp.samples = samples;
+    sound = awp.sound;
+    const keyOf = (rig: any) => {
+      for (const p of (client as any).players) if (!p.local && world.actor(p.key) === rig.Creator.ActorNumber) return p.key as string;
+      throw new Error("player key not found");
+    };
+    const gun = () => t.layer("LibPasteTagGun")[0];
+    const aim = (dist: number): V3 => {
+      const l = gun(), s = (l.tf.obj as any).size, origin = add(l.tf.position, rotate(l.tf.rotation, [0, 0.050 * s, 0.02 * s])), d = rotate(l.tf.rotation, [0, 0, 1]);
+      return add(origin, [d[0] * dist, d[1] * dist, d[2] * dist]);
+    };
+    const place = (rig: any, dist: number) => { rig.head.rigTarget.pos = aim(dist); };
+    const trigger = (hold = 1) => { g.poller.rightControllerIndexFloat = 1; t.frames(hold); g.poller.rightControllerIndexFloat = 0; t.frames(1); };
+    const tagMode = () => { g.mode.isCurrentlyTag = true; g.mode.currentIt = g.me.Creator; };
+    const layers = () => t.layer("LibPasteTagGun").length + t.layer("LibPasteTagGunBolt").length;
+    return { ...t, t, awp, clip, reports, keyOf, gun, aim, place, trigger, tagMode, layers, wasIgnored: () => hookIgnored, setIgnored: (v: boolean) => { hookIgnored = v; } };
+  }
+
+  // A successful shot tags through the real game logic and only then plays the AWP sound.
+  {
+    const s = setup(); const key = s.keyOf(s.g.rigs[1]);
+    s.place(s.g.rigs[1], 5); s.tagMode(); s.t.frames(1);
+    const sounds = s.g.sounds.length;
+    s.trigger();
+    same("the tag is requested before any sound", [s.reports.length, s.g.sounds.length], [1, sounds]);
+    check("the target is not tagged yet", s.world.tagged(key) !== true);
+    for (let i = 0; i < 80 && s.g.sounds.length === sounds; i++) s.t.frames(1);
+    same("exactly one shot sound after the game confirms", [s.g.sounds.length - sounds, s.g.sounds.at(-1) === s.clip], [1, true]);
+    same("the real game reports the tag", [s.world.tagged(key), s.g.seen.tags.length], [true, 1]);
+    s.t.frames(80); same("never twice for one tag", s.g.sounds.length - sounds, 1);
+    quiet(s.t); s.client.stop();
+  }
+
+  // Two people on the same line: only the one closest to the barrel is tagged.
+  {
+    const s = setup(), first = s.keyOf(s.g.rigs[1]), second = s.keyOf(s.g.rigs[2]);
+    s.place(s.g.rigs[1], 5); s.place(s.g.rigs[2], 5.5); s.tagMode(); s.t.frames(1);
+    s.trigger();
+    for (let i = 0; i < 80 && s.reports.length === 0; i++) s.t.frames(1);
+    s.t.frames(80);
+    same("one shot picks one player", [s.reports.length, s.world.tagged(first), s.world.tagged(second)], [1, true, false]);
+    quiet(s.t); s.client.stop();
+  }
+
+  // A rejected tag, an untaggable target, a miss and a wall all stay silent.
+  {
+    const s = setup(() => { /* the game refuses the report */ });
+    s.place(s.g.rigs[1], 4); s.tagMode(); s.t.frames(1);
+    const sounds = s.g.sounds.length;
+    s.trigger(); s.t.frames(70);
+    same("a rejected tag makes no sound and no pending shot", [s.g.sounds.length - sounds, s.reports.length, (s.client.tagGun as any).pending.length], [0, 1, 0]);
+    quiet(s.t); s.client.stop();
+  }
+  {
+    const s = setup(); const far = s.keyOf(s.g.rigs[3]); s.g.rigs[3].head.rigTarget.pos = [40, 1, 80];
+    s.place(s.g.rigs[1], 5); s.tagMode(); s.t.frames(1);
+    const sounds = s.g.sounds.length;
+    s.g.walls.push([s.aim(2)[2], -10, 10]);
+    s.trigger(); s.t.frames(5);
+    same("a wall stops the shot", [s.reports.length, s.g.sounds.length === sounds], [0, true]);
+    s.g.walls.length = 0; s.t.frames(45); s.place(s.g.rigs[1], 45); s.trigger(); s.t.frames(5);
+    same("a target beyond range is not picked", s.reports.length, 0);
+    s.t.frames(45); s.place(s.g.rigs[1], 5);
+    s.g.mode.currentIt = s.g.rigs[2].Creator; // not it any more, so the game refuses LocalCanTag
+    s.reports.length = 0; s.trigger(); s.t.frames(5);
+    same("the game's LocalCanTag decides who can tag", s.reports.length, 0);
+    same("still no sound", s.g.sounds.length, sounds);
+    quiet(s.t); s.client.stop();
+  }
+
+  // One shot per trigger press, no auto firing while held, left trigger does nothing, cooldown and menu block.
+  {
+    const s = setup(() => { /* keep the target untagged so we count attempts */ });
+    const key = s.keyOf(s.g.rigs[1]); void key;
+    s.place(s.g.rigs[1], 4); s.tagMode(); s.t.frames(1);
+    s.g.poller.leftControllerIndexFloat = 1; s.t.frames(6); s.g.poller.leftControllerIndexFloat = 0; s.t.frames(1);
+    same("the left trigger does not shoot", s.reports.length, 0);
+    s.place(s.g.rigs[1], 4);
+    s.trigger();
+    same("a press fires once", s.reports.length, 1);
+    s.trigger(); // quicker than the 500 ms cooldown
+    same("a quick second press waits for the cooldown", s.reports.length, 1);
+    s.t.frames(45); s.trigger();
+    same("after the short cooldown it fires again", s.reports.length, 2);
+    s.t.frames(45); s.g.poller.rightControllerIndexFloat = 1; s.t.frames(100);
+    same("holding the trigger still fires only once", s.reports.length, 3);
+    s.g.poller.rightControllerIndexFloat = 0; s.t.frames(1);
+    s.g.poller.leftControllerSecondaryButton = true; s.t.frames(20);
+    check("menu is open", s.client.menu.visible);
+    s.g.poller.rightControllerIndexFloat = 1; s.t.frames(3); s.g.poller.rightControllerIndexFloat = 0; s.t.frames(1);
+    same("the menu blocks shooting", s.reports.length, 3);
+    s.g.poller.leftControllerSecondaryButton = false; s.t.frames(45);
+    s.g.poller.rightControllerIndexFloat = 1; s.t.frames(1);
+    const stillOpen = s.client.menu.visible;
+    same("closing the menu lets the next press fire", [stillOpen, s.reports.length], [false, 4]);
+    quiet(s.t); s.client.stop();
+  }
+
+  // The game not being ready holds no shot and an already held trigger must be released first.
+  {
+    const s = setup(() => {});
+    s.place(s.g.rigs[1], 4); s.tagMode(); s.t.frames(1);
+    const begin = s.world.begin.bind(s.world);
+    (s.world as any).begin = () => false;
+    s.g.poller.rightControllerIndexFloat = 1; s.t.frames(5);
+    (s.world as any).begin = begin;
+    s.t.frames(60);
+    same("not while the game is not ready and not without a fresh press", [s.reports.length, s.g.sounds.length], [0, 0]);
+    s.g.poller.rightControllerIndexFloat = 0; s.t.frames(2); s.trigger();
+    same("a fresh press works after it is ready", s.reports.length, 1);
+    quiet(s.t); s.client.stop();
+  }
+
+  // TagAWP enabled at the same time still means exactly one sound, and Tag Gun's own report is ignored by its hook.
+  {
+    let ignored = false;
+    const s = setup((_g, target, sound) => {
+      ignored = sound.ignoringReport;
+      const fn = F.classes.get("GorillaGameModes.GameMode")!.methods.ReportTag;
+      for (const l of fn.listeners) l.onEnter!([target]);
+      if (s.g.mode.isCurrentlyTag) s.g.mode.currentIt = target;
+    }, { tagAwp: true });
+    s.t.frames(20);
+    const fn = F.classes.get("GorillaGameModes.GameMode")!.methods.ReportTag, key = s.keyOf(s.g.rigs[1]);
+    s.place(s.g.rigs[1], 5); s.tagMode(); s.t.frames(1);
+    same("TagAWP hook is ready", fn.listeners.size, 1);
+    const sounds = s.g.sounds.length;
+    s.trigger();
+    check("Tag Gun wraps its report so TagAWP ignores it", ignored);
+    for (let i = 0; i < 80 && s.g.sounds.length === sounds; i++) s.t.frames(1);
+    s.t.frames(60);
+    same("one sound for the tag with both on", [s.g.sounds.length - sounds, s.g.sounds.at(-1) === s.clip, s.world.tagged(key), fn.listeners.size], [1, true, true, 1]);
+    quiet(s.t); s.client.stop(); same("stopping removes the TagAWP hook", fn.listeners.size, 0);
+  }
+
+  // Voice mode works for Tag Gun even when TagAWP itself is off, and turning Tag Gun off frees it.
+  {
+    const s = setup(undefined, { tagAwp: false, tagAwpMode: 1 });
+    const big = new Float32Array(24000); for (let i = 0; i < big.length; i++) big[i] = Math.sin(i * 0.05) * 0.1;
+    s.awp.samples = big; s.awp.clip = s.awp.speaker.clip(big);
+    const usual = [s.g.mic.SourceType, s.g.mic.AudioClip === "old", s.g.mic.LoopAudioClip];
+    s.place(s.g.rigs[1], 5); s.tagMode(); s.t.frames(1);
+    same("TagAWP stays off", s.client.s.tagAwp, false);
+    s.trigger();
+    for (let i = 0; i < 80 && s.g.mic.SourceType !== 1; i++) s.t.frames(1);
+    check("Tag Gun speaks its shot through voice chat", s.g.mic.SourceType === 1 && s.g.mic.AudioClip?.n === big.length && s.g.mic.AudioClip?.rate === 24000 && s.g.sounds.at(-1) === s.g.mic.AudioClip);
+    s.client.s.cmTagGun = false; s.t.frames(1);
+    same("turning Tag Gun off gives the mic back", usual, [2, true, true]);
+    same("and frees the shared sound clip", [s.awp.clip, s.awp.samples], [null, null]);
+    quiet(s.t); s.client.stop();
+  }
+
+  // Turning Tag Gun off and stopping free sound, layers and hooks.
+  {
+    const s = setup();
+    const sound = s.awp.sound;
+    same("sound loaded while on", [sound.activeCount, !!s.awp.clip], [1, true]);
+    s.client.s.cmTagGun = false; s.t.frames(2);
+    same("off frees the clip and layers", [s.awp.clip, s.awp.samples, sound.activeCount, s.layers()], [null, null, 0, 0]);
+    s.client.s.cmTagGun = true; s.t.frames(2);
+    same("on again recreates the layers and sound owner", [s.layers(), sound.activeCount], [2, 1]);
+    s.client.stop();
+    same("stop cleans everything", [sound.activeCount, s.awp.clip, s.layers(), F.layers.size], [0, null, 0, 0]);
+    quiet(s.t);
+  }
+}
+
 // ---- a game update that removes one thing must never break the rest
 // Every part takes its own share of this one.
 if (!only || only === "missing") {
   const need = new Set(["GorillaTagger.Instance"]); let tried = 0;
   const all = (() => { createGame(); return [...F.classes].flatMap(([name, k]) => [[name, ""], ...[...Object.keys(k.statics), ...Object.keys(k.methods), ...k.fields].map(m => [name, m])]); })();
-  const rest: Record<string, boolean> = { boop: true, ball8: true, knife: true, cape: true, share: true, tags: true, tagCode: true, tagSelf: true, hud: true, hudLogo: true, hudPing: true, hudBattery: true, hudRoom: true, hudPlayers: true, hudSpeed: true, hudMods: true, hudTimer: true, tagSound: true, killFeed: true, joins: true, leaves: true, wheel: true, fpsGraph: true, boost: true, music: true, ...everything };
+  const rest: Record<string, boolean> = { boop: true, ball8: true, knife: true, cape: true, share: true, tags: true, tagCode: true, tagSelf: true, hud: true, hudLogo: true, hudPing: true, hudBattery: true, hudRoom: true, hudPlayers: true, hudSpeed: true, hudMods: true, hudTimer: true, tagSound: true, killFeed: true, joins: true, leaves: true, wheel: true, fpsGraph: true, boost: true, music: true, cmTagGun: true, ...everything };
   // node test/logic.mjs 1/3 only tries every third one so three of them can run at the same time.
   for (const [klass, member] of all.filter((_, i) => i % parts === part - 1)) {
     const what = `${klass}${member && "."}${member}`; if (klass === "UnityEngine.Canvas" || klass === "UnityEngine.Time") continue;

@@ -724,6 +724,7 @@ export function createPages(ctx: Context): { pages: Record<string, Page>; groups
         mod("cm.nofreeze", "No Tag Freeze", "cmNoFreeze", "Keeps you moving while you are tagged"),
         mod("cm.slide", "Slide Control", "cmSlide", "Perfect control on ice"),
         mod("cm.ghost", "Ghost", "cmGhost", "Freeze your gorilla where you stand and turn it see-through; X on the left controller toggles it"),
+        mod("cm.tagGun", "Tag Gun", "cmTagGun", "Hold an AWP in your right hand and pull the trigger to tag the player along the barrel"),
         mod("cm.tracers", "Player Tracers", "cmTracers", "Lines from your hand to every player"),
         mod("cm.esp", "Player ESP", "cmEsp", "Draws boxes around every player"),
       ],

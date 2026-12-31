@@ -114,6 +114,8 @@ export interface World {
   actor(key: string): number | null;
   /** True when this player is it or infected. "me" is you. Null when the mode has no tagging. */
   tagged(key: string): boolean | null;
+  /** Asks the game to tag this player the same way a hand tag does. True when the game accepted the request. */
+  tag?(key: string): boolean;
   /** Everything a player's game told the room about its mods. Null when it cannot be read. */
   signs(key: string): Signs | null;
   /** Body and head and hands of a player at once. "me" is you. */

@@ -3,6 +3,7 @@ import { Knives } from "./blade.ts";
 import { Capes, Wardrobe } from "./cape.ts";
 import { Fx } from "./fx.ts";
 import { Fun } from "./fun.ts";
+import { TagGun } from "./taggun.ts";
 import { Kills } from "./kills.ts";
 import { Emotes } from "./emotes.ts";
 import { GAME, Games, type Kind } from "./table.ts";
@@ -91,6 +92,7 @@ export class Client {
   readonly light: MapLight;
   private shown = false;
   readonly fun: Fun;
+  readonly tagGun: TagGun;
   readonly kills: Kills;
   readonly games: Games;
   readonly session = new Session(Date.now());
@@ -197,6 +199,7 @@ export class Client {
     this.menu = new Menu(this.ui, this.s, world);
     this.fx = new Fx(this.s, world, isLinear);
     this.fun = new Fun(this.s, world);
+    this.tagGun = new TagGun(this.s, world, this.fun.awpSound);
     this.kills = new Kills(this.s, world);
     this.kills.onKill = () => { this.hudAt = 0; };
     this.games = new Games(this.s, world, (text, good) => this.tell(text, good ? "good" : "bad", Date.now(), 2600), () => this.sharing);
@@ -251,6 +254,7 @@ export class Client {
     this.lidar.stop();
     this.checker.clear();
     this.cheats.stop();
+    this.tagGun.stop();
     this.fun.stop();
     this.games.stop();
     this.kills.stop();
@@ -306,6 +310,7 @@ export class Client {
     if (!ready) {
       this.rest.all = begin + 500; this.wasReady = false;
       this.part("ghost off", begin, () => this.ghost.rollback());
+      this.part("tag gun off", begin, () => this.tagGun.pause());
       // Nobody knows what room comes next.
       this.part("soundboard", begin, () => this.clips.stop(begin));
       if (this.allowed) { this.allowed = false; this.part("practice", begin, () => this.practice.stop()); this.part("scenery", begin, () => this.scenery(false)); this.part("map light", begin, () => this.light.stop()); this.part("lidar", begin, () => this.lidar.stop()); }
@@ -348,6 +353,7 @@ export class Client {
     this.part("knives", begin, () => this.knives.frame(begin, this.players, this.menu.visible, this.menu.visible && !this.s.dock ? (this.s.rightHand ? "right" : "left") : null, this.wheel.visible, key => this.emotes.hides(key)));
     if (this.part("menus of others", begin, () => { this.peers.frame(begin, this.players, !!this.room); return true; }) !== true) this.part("menus of others off", begin, () => this.peers.stop());
     this.part("fun", begin, () => this.fun.frame(begin, this.players, (this.menu.visible && !this.s.dock) || this.games.using(this.s.rightHand ? "right" : "left")));
+    this.part("tag gun", begin, () => this.tagGun.frame(begin, this.players, this.menu.visible, this.menu.visible && !this.s.dock && this.s.rightHand));
     this.part("ghost", begin, () => this.ghost.frame(begin));
     this.part("tag feed", begin, () => this.kills.frame(begin, this.players, this.allowed));
     this.part("tags", begin, () => this.drawTags(begin));
@@ -445,7 +451,7 @@ export class Client {
     }
     const looking = this.menu.visible && ["Players", "Player", "Checks", "Friends", "Person", "Note"].includes(this.ui.page);
     let met: string[] = [];
-    if (this.world.can("players") && (s.tags || s.boop || s.tagSound || s.killFeed || s.joins || s.leaves || s.gun || looking || (s.friendAlert && s.friends.length) || (s.noteAlert && s.notes.length) || s.soundRing || s.tagDistance || s.tagFlash || (s.lidar && s.lidarPeople && this.allowed) || (s.capeOthers && this.room && this.world.can("capes")) || ((s.knifeOthers || s.emoteOthers || s.menuOthers || s.boardOthers || this.games.active) && this.room))) {
+    if (this.world.can("players") && (s.tags || s.boop || s.tagSound || s.killFeed || s.joins || s.leaves || s.gun || s.cmTagGun || looking || (s.friendAlert && s.friends.length) || (s.noteAlert && s.notes.length) || s.soundRing || s.tagDistance || s.tagFlash || (s.lidar && s.lidarPeople && this.allowed) || (s.capeOthers && this.room && this.world.can("capes")) || ((s.knifeOthers || s.emoteOthers || s.menuOthers || s.boardOthers || this.games.active) && this.room))) {
       const all = this.world.players();
       met = all.filter(p => !p.local).map(p => p.name);
       this.players = s.streamer ? this.masks.apply(all) : all;

@@ -657,6 +657,34 @@ export class GorillaTag implements World {
     return me ? who.has(get(me, "ActorNumber")) : null;
   }
 
+  /** The same path as a real hand tag: LocalCanTag, LocalTag and the game mode's ReportTag RPC. */
+  tag(key: string): boolean {
+    return attempt("tag player", () => {
+      if (!this.inRoom()) return false;
+      const t = this.tracked.get(key);
+      if (!t || t.info.local || !alive(t.rig)) return false;
+      const target = get(t.rig, "Creator", "creator") ?? null;
+      const mode = single("GorillaGameManager");
+      const net = this.net();
+      const me = (net && get(net, "LocalPlayer")) ?? cls(PHOTON)?.get("LocalPlayer") ?? this.me() ?? null;
+      if (!target || !alive(target) || !mode || !me) return false;
+      if (target.equals?.(me)) return false;
+      const klass = classOf(mode), can = klass.fn("LocalCanTag", 2), local = klass.fn("LocalTag", 4);
+      if (!can || !local || can.call(mode, me, target) !== true) return false;
+      let report: Fn | null = null;
+      for (const name of ["GorillaGameModes.GameMode", "GameMode"]) {
+        const k = cls(name);
+        if (!k) continue;
+        report = k.all("ReportTag").find(f => f.kinds.length === 1) ?? k.fn("ReportTag", 1);
+        if (report) break;
+      }
+      if (!report) return false;
+      local.call(mode, target, me, true, false);
+      if (report.isStatic) report.call(null, target); else report.call(mode, target);
+      return true;
+    }) ?? false;
+  }
+
   /** Does a small part of the work in every frame so a full room causes no hitch. */
   private follow(now: number) {
     if (now >= this.scanAt) { this.scan(now); return; }

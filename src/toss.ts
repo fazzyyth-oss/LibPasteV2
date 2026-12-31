@@ -38,6 +38,7 @@ export class Tosses {
   private out: Flying[] = []; private hands: Record<Side, Hand> = { left: this.hand(), right: this.hand() };
   private drips = new Drips(); private heap = new Heap(); private layer: Layer | null = null; private before = 0; private n = 0;
   private hung = new Map<object, Flying>();
+  private quiet = false;
   constructor(private s: Settings, private world: World, private ring: (what: Steel, loud: number) => void) {}
   private hand(): Hand { return { track: [], down: 0, threw: 0, empty: 0, busy: false }; }
 
@@ -84,6 +85,8 @@ export class Tosses {
   recall(now: number) { for (const f of this.out) if (f.state === "stuck" || f.state === "fly") { f.state = "back"; f.since = now; f.from = f.rot; f.speed = f.at; f.on = null; } }
 
   frame(now: number, players: Player[], eye: V3, hand: (side: Side) => Pose | null) {
+    if (this.s.cmTagGun) { if (!this.quiet) { this.quiet = true; this.stop(); } return; }
+    this.quiet = false;
     const dt = Math.min(0.05, Math.max(0, (now - this.before) / 1000)); this.before = now;
     if (!this.out.length && !this.drips.count) { if (this.layer) this.layer.visible = false; return; }
     const { s } = this;
