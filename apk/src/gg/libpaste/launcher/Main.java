@@ -5,8 +5,18 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
+import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.media.MediaPlayer;
@@ -15,14 +25,18 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.animation.ValueAnimator;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
@@ -35,12 +49,17 @@ import java.util.Arrays;
 
 /** One big button that sets everything up and starts Gorilla Tag with the menu. */
 public class Main extends Activity {
-    static final int BACK = 0xff0b0b10, CARD = 0xff15151d, EDGE = 0xffff7ab8, TEXT = 0xffffffff, SOFT = 0xffa3a3b5, BAD = 0xffff6b81;
+    // Apple system colours on the light iOS surface.
+    static final int BG = 0xffF2F2F7, TEXT = 0xff1C1C1E, SECONDARY = 0xff6C6C70, TERTIARY = 0xff8E8E93;
+    static final int SEPARATOR = 0x2E3C3C43, BLUE = 0xff007AFF, GREEN = 0xff34C759, RED = 0xffFF3B30, ORANGE = 0xffFF9500;
+    static final int CARD = 0xe6FFFFFF, CARD_LOW = 0xd9FFFFFF;
+    static final int BAD = RED, SOFT = SECONDARY;
     static final String NO_ROOT = "LibPaste has no root yet.\n\n1. Open SukiSU and go to Superuser\n2. Find LibPaste and turn it on\n3. Close this app fully and open it again";
     static final String UPDATE_REPO = "https://api.github.com/repos/fazzyyth-oss/LibPasteV2";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private TextView launch, stop, log, update, title, detail, banner;
+    private View statusDot;
     private FrameLayout root;
     private File pack, status;
     private Updater updater;
@@ -48,11 +67,15 @@ public class Main extends Activity {
     private Updater.Build found;
     private String versionName = "";
     private boolean shown, busy;
+    private String shownHead = "";
     /** While this is true the text on screen comes from the status file. */
     private boolean following;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         try {
             String name = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
             versionName = name == null ? "" : name;
@@ -153,15 +176,17 @@ public class Main extends Activity {
     private void showUpdatePopup() {
         final LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(shape(CARD, 0xff34343f, 16));
+        box.setBackground(new GlassDrawable(dp(20), 0xF2FFFFFF, 0xE6FFFFFF, SEPARATOR, true));
         box.setPadding(dp(18), dp(14), dp(18), dp(16));
-        box.addView(text("Installed version", 13, SOFT, false));
+        box.addView(text("Installed version", 13, SECONDARY, false));
         TextView ver = text(versionName, 18, TEXT, true);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         vlp.topMargin = dp(2);
         box.addView(ver, vlp);
         final boolean has = found != null;
-        TextView act = button(has ? "Update Now" : "Check for Updates", 15, has ? EDGE : 0xff24242f, has ? 0 : 0xff4a4a58, has ? 0xff1a0a12 : TEXT, new View.OnClickListener() {
+        TextView act = button(has ? "Update Now" : "Check for Updates", 15,
+                new GlassDrawable(dp(18), has ? 0xFF0A84FF : CARD, has ? BLUE : CARD_LOW, has ? 0x1F000000 : SEPARATOR, true),
+                has ? 0xFFFFFFFF : BLUE, has ? 0x40FFFFFF : 0x1F000000, has ? 4 : 1, new View.OnClickListener() {
             @Override public void onClick(View v) { }
         });
         act.setPadding(dp(18), dp(10), dp(18), dp(10));
@@ -196,7 +221,7 @@ public class Main extends Activity {
         banner.setVisibility(View.VISIBLE);
         banner.setAlpha(0f);
         banner.setTranslationY(-dp(120));
-        banner.animate().alpha(1f).translationY(0f).setDuration(450).setInterpolator(new OvershootInterpolator(1.25f)).start();
+        banner.animate().alpha(1f).translationY(0f).setDuration(320).setInterpolator(new OvershootInterpolator(1.25f)).start();
         playUpdateSound();
     }
 
@@ -340,16 +365,55 @@ public class Main extends Activity {
         for (TextView b : new TextView[] { launch, stop, log, update }) { b.setEnabled(!on); b.setAlpha(on ? 0.45f : 1f); }
     }
 
-    private void say(String head, String text, int color) { title.setText(head); title.setTextColor(color == BAD ? BAD : TEXT); detail.setText(text); }
+    private void say(String head, String text, int color) {
+        boolean changed = !head.equals(shownHead);
+        shownHead = head;
+        title.setText(head);
+        title.setTextColor(color == BAD ? BAD : TEXT);
+        detail.setText(text);
+        int dotColor = color == BAD ? RED : head.equals("Ready") || head.equals("Done") || head.endsWith("is ready") ? GREEN : head.equals("Log") ? BLUE : head.equals("Auto Update") && text.startsWith("Looking") ? BLUE : ORANGE;
+        statusDot.setBackground(oval(dotColor));
+        if (changed && shown && ValueAnimator.areAnimatorsEnabled()) {
+            title.animate().cancel(); detail.animate().cancel();
+            title.setAlpha(0.35f); detail.setAlpha(0.35f);
+            title.animate().alpha(1f).setDuration(200).setInterpolator(new DecelerateInterpolator()).start();
+            detail.animate().alpha(1f).setDuration(240).setInterpolator(new DecelerateInterpolator()).start();
+        } else {
+            title.setAlpha(1f); detail.setAlpha(1f);
+        }
+    }
 
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
-    private GradientDrawable shape(int fill, int edge, float round) {
+    private GradientDrawable oval(int color) {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(fill);
-        d.setCornerRadius(dp(round));
-        if (edge != 0) d.setStroke(dp(1.5f), edge);
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(color);
         return d;
+    }
+
+    private Drawable bullet(int color) {
+        GradientDrawable d = oval(color);
+        d.setSize(dp(8), dp(8));
+        d.setBounds(0, 0, dp(8), dp(8));
+        return d;
+    }
+
+    private GradientDrawable mask(float radiusPx) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setColor(0xFFFFFFFF);
+        d.setCornerRadius(radiusPx);
+        return d;
+    }
+
+    private void elevate(final View view, final float radiusPx, float elevation) {
+        final float r = radiusPx;
+        view.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View v, Outline outline) { outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r); }
+        });
+        view.setClipToOutline(false);
+        view.setElevation(dp(elevation));
     }
 
     private TextView text(String value, float size, int color, boolean bold) {
@@ -361,12 +425,35 @@ public class Main extends Activity {
         return t;
     }
 
-    private TextView button(String label, float size, int fill, int edge, int color, View.OnClickListener act) {
+    private void pressable(final View view) {
+        view.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent event) {
+                if (!v.isEnabled() || !ValueAnimator.areAnimatorsEnabled()) return false;
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        v.animate().cancel();
+                        v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(150).setInterpolator(new DecelerateInterpolator()).start();
+                        break;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        v.animate().cancel();
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(new OvershootInterpolator(1.4f)).start();
+                        break;
+                }
+                return false;
+            }
+        });
+    }
+
+    private TextView button(String label, float size, GlassDrawable fill, int color, int ripple, float elevation, View.OnClickListener act) {
         TextView b = text(label, size, color, true);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40ffffff), shape(fill, edge, 18), null));
+        b.setPadding(dp(12), 0, dp(12), 0);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), fill, mask(fill.corner)));
+        elevate(b, fill.corner, elevation);
         b.setClickable(true);
         b.setFocusable(true);
+        pressable(b);
         b.setOnClickListener(act);
         return b;
     }
@@ -381,41 +468,92 @@ public class Main extends Activity {
         final int full = LinearLayout.LayoutParams.MATCH_PARENT, wrap = LinearLayout.LayoutParams.WRAP_CONTENT;
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(BACK);
-        page.setPadding(dp(36), dp(28), dp(36), dp(28));
+        page.setPadding(dp(26), dp(24), dp(26), dp(24));
+        page.setClipChildren(false);
+        page.setClipToPadding(false);
 
-        page.addView(text("LibPaste Client V2", 30, TEXT, true), box(full, wrap, 0, 0));
-        page.addView(text("Build Version " + versionName, 15, SOFT, false), box(full, wrap, 0, dp(2)));
+        // Header: rounded app icon, large bold title and grey build version.
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView badge = text("LP", 20, 0xFFFFFFFF, true);
+        badge.setGravity(Gravity.CENTER);
+        GlassDrawable iconBg = new GlassDrawable(dp(14), 0xFF0A84FF, 0xFF007AFF, 0x1F000000, true);
+        badge.setBackground(iconBg);
+        elevate(badge, dp(14), 3);
+        header.addView(badge, new LinearLayout.LayoutParams(dp(52), dp(52)));
 
-        page.addView(text("This is NOT a cheat menu. It has no fly or speed or long arms. If you only downloaded it for an unfair advantage you can uninstall it now.", 15, EDGE, false), box(full, wrap, 0, dp(12)));
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.addView(text("LibPaste Client V2", 26, TEXT, true), new LinearLayout.LayoutParams(full, wrap));
+        LinearLayout.LayoutParams sub = new LinearLayout.LayoutParams(full, wrap);
+        sub.topMargin = dp(1);
+        titles.addView(text("Build Version " + versionName, 14, SECONDARY, false), sub);
+        LinearLayout.LayoutParams titleBox = new LinearLayout.LayoutParams(0, wrap, 1f);
+        titleBox.leftMargin = dp(14);
+        header.addView(titles, titleBox);
+        page.addView(header, box(full, wrap, 0, 0));
 
-        launch = button("Launch Gorilla Tag", 24, EDGE, 0, 0xff1a0a12, new View.OnClickListener() { @Override public void onClick(View v) { start("run"); } });
-        page.addView(launch, box(full, dp(84), 0, dp(22)));
+        // Notice card.
+        TextView notice = text("This is NOT a cheat menu. It has no fly or speed or long arms. If you only downloaded it for an unfair advantage you can uninstall it now.", 14, SECONDARY, false);
+        notice.setCompoundDrawablesRelativeWithIntrinsicBounds(bullet(BLUE), null, null, null);
+        notice.setCompoundDrawablePadding(dp(10));
+        notice.setLineSpacing(dp(2), 1f);
+        notice.setPadding(dp(16), dp(13), dp(16), dp(13));
+        notice.setBackground(new GlassDrawable(dp(20), 0xE0FFFFFF, 0xD1FFFFFF, SEPARATOR, true));
+        elevate(notice, dp(20), 2);
+        page.addView(notice, box(full, wrap, 0, dp(16)));
 
+        // Primary blue launch button.
+        launch = button("Launch Gorilla Tag", 23, new GlassDrawable(dp(28), 0xFF0A84FF, 0xFF007AFF, 0x1F000000, true), 0xFFFFFFFF, 0x40FFFFFF, 8, new View.OnClickListener() { @Override public void onClick(View v) { start("run"); } });
+        page.addView(launch, box(full, dp(82), 0, dp(18)));
+
+        // Secondary light buttons in a two column row.
         LinearLayout row = new LinearLayout(this);
-        stop = button("Stop Menu", 17, CARD, 0xff34343f, TEXT, new View.OnClickListener() { @Override public void onClick(View v) { start("stop"); } });
-        log = button("Show Log", 17, CARD, 0xff34343f, TEXT, new View.OnClickListener() { @Override public void onClick(View v) { showLog(); } });
-        row.addView(stop, box(0, dp(58), 1, 0));
-        LinearLayout.LayoutParams right = box(0, dp(58), 1, 0);
-        right.leftMargin = dp(14);
+        stop = button("Stop Menu", 17, new GlassDrawable(dp(20), CARD, CARD_LOW, SEPARATOR, true), RED, 0x1F000000, 2, new View.OnClickListener() { @Override public void onClick(View v) { start("stop"); } });
+        log = button("Show Log", 17, new GlassDrawable(dp(20), CARD, CARD_LOW, SEPARATOR, true), BLUE, 0x1F000000, 2, new View.OnClickListener() { @Override public void onClick(View v) { showLog(); } });
+        row.addView(stop, box(0, dp(56), 1, 0));
+        LinearLayout.LayoutParams right = box(0, dp(56), 1, 0);
+        right.leftMargin = dp(12);
         row.addView(log, right);
-        page.addView(row, box(full, wrap, 0, dp(14)));
+        page.addView(row, box(full, wrap, 0, dp(12)));
 
+        // Status card.
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(shape(CARD, 0xff2a2a35, 18));
-        card.setPadding(dp(22), dp(18), dp(22), dp(18));
-        title = text("", 20, TEXT, true);
-        detail = text("", 16, SOFT, false);
-        detail.setLineSpacing(dp(3), 1f);
-        detail.setTextIsSelectable(true);
-        card.addView(title);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(detail);
-        card.addView(scroll, box(full, 0, 1, dp(8)));
-        page.addView(card, box(full, 0, 1, dp(18)));
+        card.setPadding(dp(22), dp(20), dp(22), dp(18));
+        card.setBackground(new GlassDrawable(dp(28), 0xEBFFFFFF, 0xDAFFFFFF, SEPARATOR, true));
+        elevate(card, dp(28), 4);
 
-        update = button("", 15, CARD, 0xff34343f, TEXT, new View.OnClickListener() { @Override public void onClick(View v) { pressUpdate(); } });
+        LinearLayout statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        statusDot = new View(this);
+        statusDot.setBackground(oval(GREEN));
+        statusRow.addView(statusDot, new LinearLayout.LayoutParams(dp(10), dp(10)));
+        title = text("", 20, TEXT, true);
+        LinearLayout.LayoutParams titleInRow = new LinearLayout.LayoutParams(0, wrap, 1f);
+        titleInRow.leftMargin = dp(10);
+        statusRow.addView(title, titleInRow);
+        card.addView(statusRow, new LinearLayout.LayoutParams(full, wrap));
+
+        View divider = new View(this);
+        divider.setBackgroundColor(SEPARATOR);
+        LinearLayout.LayoutParams divBox = new LinearLayout.LayoutParams(full, dp(1));
+        divBox.topMargin = dp(12);
+        divBox.bottomMargin = dp(10);
+        card.addView(divider, divBox);
+
+        detail = text("", 16, SECONDARY, false);
+        detail.setLineSpacing(dp(4), 1f);
+        detail.setTextIsSelectable(true);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(detail, new ScrollView.LayoutParams(full, wrap));
+        card.addView(scroll, box(full, 0, 1, 0));
+        page.addView(card, box(full, 0, 1, dp(16)));
+
+        // Version pill in the footer opens the update menu.
+        update = button("", 15, new GlassDrawable(dp(21), CARD, CARD_LOW, SEPARATOR, true), BLUE, 0x1F000000, 2, new View.OnClickListener() { @Override public void onClick(View v) { pressUpdate(); } });
         update.setPadding(dp(20), 0, dp(20), 0);
         label();
         LinearLayout footer = new LinearLayout(this);
@@ -425,21 +563,93 @@ public class Main extends Activity {
         page.addView(footer, box(full, wrap, 0, dp(10)));
 
         root = new FrameLayout(this);
-        root.setBackgroundColor(BACK);
+        root.setBackground(new WashDrawable());
+        root.setClipChildren(false);
         root.addView(page, new FrameLayout.LayoutParams(full, full));
-        banner = text("", 17, TEXT, true);
+
+        banner = text("", 16, BLUE, true);
         banner.setGravity(Gravity.CENTER);
+        banner.setCompoundDrawablesRelativeWithIntrinsicBounds(bullet(BLUE), null, null, null);
+        banner.setCompoundDrawablePadding(dp(10));
         banner.setPadding(dp(22), dp(13), dp(22), dp(13));
-        banner.setBackground(shape(0xff1d1224, EDGE, 18));
-        banner.setElevation(dp(10));
+        banner.setBackground(new GlassDrawable(dp(22), 0xF2FFFFFF, 0xE0EEF6FF, 0x4D007AFF, true));
+        elevate(banner, dp(22), 10);
         banner.setClickable(true);
         banner.setFocusable(true);
         banner.setVisibility(View.GONE);
         banner.setAlpha(0f);
         banner.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (!busy) install(); } });
+        pressable(banner);
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(wrap, wrap, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         blp.topMargin = dp(16);
         root.addView(banner, blp);
         setContentView(root);
+    }
+
+    /** Soft pastel blue, lilac and pink washes behind the frosted glass. */
+    private static final class WashDrawable extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        @Override public void draw(Canvas canvas) {
+            float w = getBounds().width(), h = getBounds().height();
+            canvas.drawColor(BG);
+            float big = Math.max(w, h);
+            blob(canvas, w * 0.08f, h * 0.10f, big * 0.60f, 0x66CFE3FF, 0x00CFE3FF);
+            blob(canvas, w * 0.88f, h * 0.16f, big * 0.54f, 0x55E7DAFF, 0x00E7DAFF);
+            blob(canvas, w * 0.60f, h * 0.92f, big * 0.52f, 0x4DFFE1EC, 0x00FFE1EC);
+            blob(canvas, w * 0.18f, h * 0.86f, big * 0.44f, 0x40E9F5FF, 0x00E9F5FF);
+        }
+
+        private void blob(Canvas canvas, float cx, float cy, float r, int center, int edge) {
+            paint.setShader(new RadialGradient(cx, cy, r, center, edge, Shader.TileMode.CLAMP));
+            canvas.drawCircle(cx, cy, r, paint);
+        }
+
+        @Override public void setAlpha(int alpha) { }
+        @Override public void setColorFilter(ColorFilter colorFilter) { }
+        @Override public int getOpacity() { return PixelFormat.OPAQUE; }
+    }
+
+    /** Frosted glass rounded card with a soft gradient, thin edge and light top line. */
+    private static final class GlassDrawable extends Drawable {
+        final float corner;
+        private final int top, bottom, edge;
+        private final boolean highlight;
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+
+        GlassDrawable(float cornerPx, int top, int bottom, int edge, boolean highlight) {
+            this.corner = cornerPx;
+            this.top = top;
+            this.bottom = bottom;
+            this.edge = edge;
+            this.highlight = highlight;
+            line.setStyle(Paint.Style.STROKE);
+            line.setStrokeWidth(Math.max(1.2f, cornerPx * 0.055f));
+        }
+
+        @Override public void draw(Canvas canvas) {
+            rect.set(getBounds());
+            float r = Math.min(corner, Math.min(rect.width(), rect.height()) / 2f);
+            fill.setShader(new LinearGradient(0, rect.top, 0, rect.bottom, top, bottom, Shader.TileMode.CLAMP));
+            canvas.drawRoundRect(rect, r, r, fill);
+            float inset = line.getStrokeWidth() / 2f;
+            line.setColor(edge);
+            canvas.drawRoundRect(new RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset), Math.max(0, r - inset), Math.max(0, r - inset), line);
+            if (highlight && rect.width() > r * 1.4f) {
+                line.setColor(0x66FFFFFF);
+                float y = rect.top + line.getStrokeWidth() * 1.15f;
+                canvas.drawLine(rect.left + r * 0.72f, y, rect.right - r * 0.72f, y, line);
+            }
+        }
+
+        @Override public void getOutline(Outline outline) {
+            float r = Math.min(corner, Math.min(getBounds().width(), getBounds().height()) / 2f);
+            outline.setRoundRect(getBounds(), r);
+        }
+
+        @Override public void setAlpha(int alpha) { }
+        @Override public void setColorFilter(ColorFilter colorFilter) { }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 }
