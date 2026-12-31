@@ -31,7 +31,7 @@ export const DEFAULTS = {
   /** capeId is an id from cape.ts. Nobody else gets to know anything unless share is on. */
   /** Whether you pressed Got It on the page that says what this is. */
   told: false,
-  cape: false, capeId: "claude", capeSize: 1, capeGap: 1, capeHigh: 1, capeOthers: true, share: false, sharePubs: false,
+  cape: false, capeId: "claude", capeSize: 1, capeGap: 1, capeHigh: 1, capeOthers: true, share: true, sharePubs: true, sharingOn: true,
 
   knife: false, knifeKind: 0, knifeSkin: 0, knifeHand: 0, knifeSize: 1, knifeGrip: 0, knifeButton: 0, knifeOthers: true, knifeTrail: true, knifeSound: true, knifeThrow: true, knifeStay: 1, drip: 2, knifeClash: true, shareMenu: true, menuOthers: true,
   /** Dances. The wheel opens with a click of the stick. */
@@ -149,8 +149,10 @@ export const MINE = ["favorites", "recent", "rooms", "visits", "friends", "notes
 /** Saved files can be old or broken so every value is checked. */
 export function parse(json?: string): Settings {
   const out: any = Object.fromEntries(Object.entries(DEFAULTS).map(([key, value]) => [key, Array.isArray(value) ? [] : value]));
+  let migrated = true;
   try {
     const raw = JSON.parse(json ?? "{}") ?? {};
+    migrated = raw.sharingOn !== true;
     for (const key of Object.keys(DEFAULTS) as (keyof Settings)[]) {
       const value = raw[key];
       if (Array.isArray(DEFAULTS[key])) {
@@ -158,6 +160,8 @@ export function parse(json?: string): Settings {
       } else if (typeof value === typeof DEFAULTS[key]) out[key] = value;
     }
   } catch { /* keep the defaults */ }
+  // Older files started with sharing off; turn the new sharing defaults on once.
+  if (migrated) { out.share = true; out.sharePubs = true; out.sharingOn = true; }
   for (const key of ["skyId", "boardText", "emoji"] as const) out[key] = out[key].slice(0, 60);
   if (!THEMES.some(t => t.name === out.theme)) out.theme = DEFAULTS.theme;
   for (const key of Object.keys(CHOICES) as Choice[]) {

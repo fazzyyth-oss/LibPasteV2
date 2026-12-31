@@ -138,6 +138,11 @@ if (turn()) {
   const s = parse(JSON.stringify({ theme: "Nope", size: 9, tags: "yes", tagSize: 1.5, hud: true, favorites: ["a", 3, null], recent: "x", extra: 1, time: -1 }));
   same("bad values are thrown out", [s.theme, s.size, s.tags, s.tagSize, s.hud, s.favorites, s.recent, (s as any).extra, s.time], ["LibPaste", 1, false, 1, true, ["a"], [], undefined, 0]);
   parse("{}").favorites.push("x"); same("defaults are never shared", parse("{}").favorites, []);
+  same("sharing is on by default", [DEFAULTS.share, DEFAULTS.sharePubs, DEFAULTS.capeOthers, DEFAULTS.shareMenu, DEFAULTS.menuOthers], [true, true, true, true, true]);
+  const oldSharing = parse(JSON.stringify({ share: false, sharePubs: false }));
+  same("old settings turn all sharing on once", [oldSharing.share, oldSharing.sharePubs, oldSharing.capeOthers, oldSharing.shareMenu, oldSharing.menuOthers], [true, true, true, true, true]);
+  const keptSharing = parse(JSON.stringify({ sharingOn: true, share: false, sharePubs: false, capeOthers: false, shareMenu: false, menuOthers: false }));
+  same("sharing can still be turned off", [keptSharing.share, keptSharing.sharePubs, keptSharing.capeOthers, keptSharing.shareMenu, keptSharing.menuOthers], [false, false, false, false, false]);
   for (const [key, options] of Object.entries(CHOICES)) check(`default of ${key} exists`, options[(DEFAULTS as any)[key]]);
 }
 
@@ -628,8 +633,8 @@ if (turn()) {
 if (turn()) {
   // In the menu.
   const t = boot({}, PUBLIC), { ui, g } = t; t.open(); t.page("item:page.Practice"); t.poke("item:train.ring"); check("it can wait for a private room", t.client.s.soundRing && ui.toast.text === "Only works in private rooms", ui.toast);
-  same("and is not on the mod list", ui.enabled(), []); check("the card says why", ui.list().find((i: any) => i.id === "train.ring").side() === "Private"); t.page("item:route.start"); same("no route in public", t.client.s.route, []);
-  g.net.SessionIsPrivate = true; g.photon.statics.CurrentRoom.IsVisible = false; t.frames(60); same("now it counts", ui.enabled(), ["Sound Ring"]); same("and says nothing", ui.list().find((i: any) => i.id === "train.ring").side(), ""); quiet(t);
+  same("and is not on the mod list", ui.enabled(), ["Share Cosmetics", "Share in Pubs Too", "Share My Menu"]); check("the card says why", ui.list().find((i: any) => i.id === "train.ring").side() === "Private"); t.page("item:route.start"); same("no route in public", t.client.s.route, []);
+  g.net.SessionIsPrivate = true; g.photon.statics.CurrentRoom.IsVisible = false; t.frames(60); same("now it counts", ui.enabled(), ["Share Cosmetics", "Share in Pubs Too", "Share My Menu", "Sound Ring"]); same("and says nothing", ui.list().find((i: any) => i.id === "train.ring").side(), ""); quiet(t);
 }
 if (turn()) {
   // A new map has new leaves and the ones that the game destroyed do not matter.
@@ -726,7 +731,7 @@ if (turn()) {
   for (const hold of [hand, dock]) same("there and back", readMenu(menuNote({ ...look, hold })), { ...look, hold }); same("the first page", readMenu(menuNote({ ...look, page: "@HUD and FPS", rows: "" }))?.page, "@HUD and FPS"); check("short", menuNote({ ...look, hold: dock }).length < 90);
   for (const bad of ["", null, "1", "1~<b>~0~~0~0~1~1~0~hl0", "2~Skies~0~-~0~0~1~1~0~hl0", "1~Skies~0~-~0~0~1~1~0~hx0", "1~Skies~0~-~0~0~1~1~0~d1,2,3,0,0,0,79", "1~Skies~0~-~0~0~1~1~0~d1,2,3,0,0,100,999", "1~Skies~0~-~0~0~1~1~0~d1e9,2,3,0,0,100,79", menuNote(look) + "x"]) same(`broken ${bad}`, readMenu(bad), null);
   // Sending.
-  const t = boot({ share: true, music: true }), { g, client, ui } = t, note = () => g.me.Creator.PlayerRef.CustomProperties.get(MENU) ?? null, step = () => { t.frames(10); g.answer(); t.frames(40); g.answer(); t.frames(4); }; g.net.InRoom = true; g.net.SessionIsPrivate = true; step(); same("closed", note(), null);
+  const t = boot({ sharingOn: true, share: true, sharePubs: false, music: true }), { g, client, ui } = t, note = () => g.me.Creator.PlayerRef.CustomProperties.get(MENU) ?? null, step = () => { t.frames(10); g.answer(); t.frames(40); g.answer(); t.frames(4); }; g.net.InRoom = true; g.net.SessionIsPrivate = true; step(); same("closed", note(), null);
   t.open(); step(); same("open", readMenu(note())?.page, "Home"); t.page("item:group.Players"); step(); same("a list", readMenu(note())?.page, "@Players"); t.poke("item:page.Nametags"); step(); const a = readMenu(note())!; same("a page", [a.page, a.hold], ["Nametags", { side: "left", face: client.s.faceMe }]); t.poke("item:tags"); step(); check("a switch", readMenu(note())!.rows !== a.rows);
   for (const page of ["Players", "Friends", "Room", "Codes", "Code", "Music", "Soundboard", "Info", "Search", "Player", "Profiles"]) { ui.home(); ui.open(page); step(); same(`${page} stays private`, [readMenu(note())?.page, readMenu(note())?.rows], ["", ""]); }
   ui.home(); for (const page of ui.order) { ui.open(page); const l = lookOf(ui, client.s, hand); check(`${page} fits`, !!readMenu(menuNote(l)) && l.rows.length <= 11, menuNote(l)); }
@@ -767,7 +772,7 @@ if (turn()) {
   // The next time you meet.
   const u = boot({ friends: file.friends, notes: file.notes }), seen = () => (u.client as any).hud.notes.map((n: any) => n.text); u.frames(20); check("friend alert right after joining", seen().includes("Your friend ASH is here") && seen().includes("ASH: Good at 1v"), seen()); u.frames(700); same("only once", seen(), []);
   u.g.active([u.g.me, u.g.rigs[1]]); u.frames(100); u.g.net.RoomName = "OTHER"; u.frames(60); u.g.active(u.g.rigs); u.frames(60); check("again in the next room", seen().some((n: string) => n.includes("ASH"))); quiet(u); void notes;
-  const v = boot({ friends: file.friends, notes: file.notes, friendAlert: false, noteAlert: false, capeOthers: false, knifeOthers: false, boardOthers: false, menuOthers: false, emoteOthers: false }); v.frames(100); same("alerts can be off", (v.client as any).hud.notes, []); check("nobody asks for players then", !(v.client as any).players.length);
+  const v = boot({ sharingOn: true, share: false, sharePubs: false, friends: file.friends, notes: file.notes, friendAlert: false, noteAlert: false, capeOthers: false, knifeOthers: false, boardOthers: false, menuOthers: false, emoteOthers: false }); v.frames(100); same("alerts can be off", (v.client as any).hud.notes, []); check("nobody asks for players then", !(v.client as any).players.length);
 }
 if (turn()) {
   const t = boot({ streamer: true, tags: true, joins: true, leaves: true, hud: true, hudRoom: true, friends: ["x\tSANDELS"], rooms: ["JT98", "SECRET"], tagFlash: true }), { g, client, ui } = t, names = ["SANDELS", "ASH", "TUMEUT", "PIXELPASTE", "JT98", "SECRET", "LATEGUY"], said: string[] = [];
@@ -893,7 +898,7 @@ if (turn()) {
 }
 if (turn()) {
   // Nobody hears anything until you want it.
-  const t = boot({ shareMenu: false, cape: true, capeId: "bread" }), { g, client, ui } = t, table = g.me.Creator.PlayerRef.CustomProperties as Map<any, any>, tag = () => table.get(TAG) ?? null, says = () => g.told.splice(0).map(v => v[1]), step = (n = 240) => { for (let i = 0; i < n; i += 10) { t.frames(10); g.answer(); } }; step(); same("off by default", [client.s.share, client.s.sharePubs, says(), tag()], [false, false, [], null]);
+  const t = boot({ sharingOn: true, share: false, sharePubs: false, capeOthers: true, shareMenu: false, menuOthers: true, cape: true, capeId: "bread" }), { g, client, ui } = t, table = g.me.Creator.PlayerRef.CustomProperties as Map<any, any>, tag = () => table.get(TAG) ?? null, says = () => g.told.splice(0).map(v => v[1]), step = (n = 240) => { for (let i = 0; i < n; i += 10) { t.frames(10); g.answer(); } }; step(); same("off by default", [client.s.share, client.s.sharePubs, says(), tag()], [false, false, [], null]);
   t.open(); t.page("item:page.Cosmetics"); t.poke("item:share"); step(); same("private lobby", [says(), tag()], [["3.13|bread"], "3.13|bread"]); step(600); same("said once", says(), []);
   t.poke("item:cape.claude"); t.poke("item:cape.bread"); t.poke("item:cape.libpaste"); step(); step(); same("trying on a few is few messages", [says().length <= 2, tag()], [true, "3.13|libpaste"]); t.poke("item:cape.libpaste"); step(); step(); same("without a cape only the version", tag(), "3.13"); says();
   g.net.SessionIsPrivate = false; step(); same("not in pubs", [says(), tag()], [[null], null]); check("the menu says so", ui.list().find((i: any) => i.id === "share").side() === "Private"); t.poke("item:share.pubs"); step(); same("until you want that too", tag(), "3.13"); says();
@@ -901,7 +906,7 @@ if (turn()) {
   g.net.InRoom = false; t.frames(20); same("leaving the room takes it away right then", [tag(), says()], [null, []]); g.net.InRoom = true; step(); step(); same("next room", tag(), "3.13"); says();
   t.poke("leave"); g.answer(); same("the leave button too", tag(), null); g.net.InRoom = true; step(); step(); same("again", tag(), "3.13"); t.poke("item:share.pubs"); t.poke("item:share"); step(); same("off is off for both", [client.s.share, client.s.sharePubs, tag()], [false, false, null]); says(); step(600); same("and quiet", says(), []);
   t.poke("item:share"); step(); step(); client.stop(); g.answer(); same("stopping takes it away", tag(), null); quiet(t);
-  const old = boot({}, g => { g.me.Creator.PlayerRef.CustomProperties.set(TAG, "2.6|bread"); }); old.frames(100); old.g.answer(); old.frames(50); same("a leftover goes away", old.g.me.Creator.PlayerRef.CustomProperties.get(TAG), undefined);
+  const old = boot({ sharingOn: true, share: false, sharePubs: false }, g => { g.me.Creator.PlayerRef.CustomProperties.set(TAG, "2.6|bread"); }); old.frames(100); old.g.answer(); old.frames(50); same("a leftover goes away", old.g.me.Creator.PlayerRef.CustomProperties.get(TAG), undefined);
   const deaf = boot({ share: true }); deaf.frames(6000); check("a room that never answers does not get spammed", deaf.g.told.length < 20, deaf.g.told.length); quiet(deaf);
   for (const gone of ["SetCustomProperties"]) { const n = boot({ share: true, cape: true }, g => g.Photon.strip(gone)); n.open(); n.page("item:page.Cosmetics"); n.frames(300); same(`sharing needs ${gone}`, [n.world.can("share"), n.g.told.length, n.layer("LibPasteCape").length > 0], [false, 0, true]); quiet(n); }
   const p = parse(JSON.stringify({ share: true, sharePubs: true, capeSize: 9, capeId: 5 })); same("broken settings", [p.capeSize, p.capeId], [1, "claude"]);
@@ -1555,7 +1560,7 @@ if (turn()) {
 }
 if (turn()) {
   // The same through the menu.
-  const t = boot({}), { g, client, ui } = t, note = () => g.me.Creator.PlayerRef.CustomProperties.get(GAME) ?? null, go = (n = 30) => { for (let i = 0; i < n; i++) { t.frames(4); g.answer(); } }; go(); g.net.SessionIsPrivate = true; (t.world as any).wall = (from: V3, d: V3, far: number) => (d[1] < 0 ? Math.min(far, (from[1] + 1) / -d[1]) : far);
+  const t = boot({ sharingOn: true, share: false, sharePubs: false }), { g, client, ui } = t, note = () => g.me.Creator.PlayerRef.CustomProperties.get(GAME) ?? null, go = (n = 30) => { for (let i = 0; i < n; i++) { t.frames(4); g.answer(); } }; go(); g.net.SessionIsPrivate = true; (t.world as any).wall = (from: V3, d: V3, far: number) => (d[1] < 0 ? Math.min(far, (from[1] + 1) / -d[1]) : far);
   t.open(); t.page("item:page.Games"); same("page", ui.title("Games"), "Board Games"); t.poke("item:games.look"); t.poke("item:games.chess"); g.poller.leftControllerSecondaryButton = false; (g.hand as any).right.rot = lookAlong([0, -1, 1]); go(); check("menu is out of the way and it looks for a spot", !client.menu.visible && client.games.looking); check("there is a line", t.layer("LibPasteGhost2").length === 1, [...F.layers].map(l => l.name).join());
   g.poller.rightControllerIndexFloat = 1; go(4); g.poller.rightControllerIndexFloat = 0; go(); check("chess is down", client.games.active === "c", client.games.status); check("the room knows", readHost(note())?.kind === "c", note()); same("sharing cosmetics stays off", g.me.Creator.PlayerRef.CustomProperties.get(TAG) ?? null, null);
   g.net.SessionIsPrivate = false; go(); same("not in pubs", note(), null); g.net.SessionIsPrivate = true; go(); check("back", !!note()); check("pieces are drawn", t.layer("LibPasteBoard").some(l => l.verts > 2000), t.layer("LibPasteBoard").map(l => l.verts)); t.open(); t.page("item:games.leave"); go(); same("put away", [client.games.active, note()], [null, null]); quiet(t); client.stop(); same("nothing stays", F.layers.size, 0);

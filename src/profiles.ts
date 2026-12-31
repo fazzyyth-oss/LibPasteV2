@@ -1,7 +1,7 @@
 import { DEFAULTS, MINE, parse, type Settings } from "./state.ts";
 
 /** How you hold the menu stays the same in every profile. A profile also never turns the sharing on. */
-const STAYS = new Set<string>([...MINE, "rightHand", "toggleOpen", "faceMe", "dock", "size", "share", "sharePubs"]);
+const STAYS = new Set<string>([...MINE, "rightHand", "toggleOpen", "faceMe", "dock", "size", "share", "sharePubs", "sharingOn"]);
 const KEYS = (Object.keys(DEFAULTS) as (keyof Settings)[]).filter(k => !STAYS.has(k));
 
 export const SLOTS = ["Comp", "Chill", "Recording", "Custom 1", "Custom 2", "Custom 3"];
