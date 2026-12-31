@@ -1867,7 +1867,7 @@ if (turn("taggun")) {
   {
     const t = boot({}), { client, ui } = t;
     same("Tag Gun starts off", [client.s.cmTagGun, client.tagGun.on], [false, false]);
-    same("no gun at first", [t.layer("LibPasteTagGun").length, t.layer("LibPasteTagGunBolt").length], [0, 0]);
+    same("no gun at first", [t.layer("LibPasteTagGun").length, t.layer("LibPasteTagGunBolt").length, t.layer("LibPasteTagGunLaser").length], [0, 0, 0]);
     t.open(); t.page("item:page.CheatMods");
     const item = ui.pages.CheatMods.items().find((i: any) => i.id === "cm.tagGun");
     same("the menu item", [item?.label, item?.on()], ["Tag Gun", false]);
@@ -1875,11 +1875,11 @@ if (turn("taggun")) {
     t.poke("item:cm.tagGun");
     same("pressing it turns Tag Gun on", [client.s.cmTagGun, client.tagGun.on, item.on()], [true, true, true]);
     t.frames(3);
-    check("the gun is drawn", t.layer("LibPasteTagGun").length === 1 && t.layer("LibPasteTagGunBolt").length === 1);
+    check("the gun is drawn", t.layer("LibPasteTagGun").length === 1 && t.layer("LibPasteTagGunBolt").length === 1 && t.layer("LibPasteTagGunLaser").length === 1);
     t.poke("item:cm.tagGun");
     same("pressing it again turns it off", [client.s.cmTagGun, client.tagGun.on, item.on()], [false, false, false]);
     t.frames(3);
-    same("the layers are gone", [t.layer("LibPasteTagGun").length, t.layer("LibPasteTagGunBolt").length], [0, 0]);
+    same("the layers are gone", [t.layer("LibPasteTagGun").length, t.layer("LibPasteTagGunBolt").length, t.layer("LibPasteTagGunLaser").length], [0, 0, 0]);
     check("nothing stays after stop", (client.stop(), F.layers.size === 0));
     quiet(t);
   }
@@ -1888,8 +1888,8 @@ if (turn("taggun")) {
   {
     const t = boot({ cmTagGun: true, wheel: false }), { g, client, world } = t;
     t.frames(60);
-    const gun = () => t.layer("LibPasteTagGun")[0], bolt = () => t.layer("LibPasteTagGunBolt")[0];
-    check("gun and bolt are visible", !!gun() && !!bolt());
+    const gun = () => t.layer("LibPasteTagGun")[0], bolt = () => t.layer("LibPasteTagGunBolt")[0], laser = () => t.layer("LibPasteTagGunLaser")[0];
+    check("gun, bolt and laser are visible", !!gun() && !!bolt() && !!laser());
     const mesh = gun().last!;
     check("low poly mesh with real geometry", mesh.count > 120 && mesh.indices > 500, [mesh.count, mesh.indices]);
     const min: V3 = [Infinity, Infinity, Infinity], max: V3 = [-Infinity, -Infinity, -Infinity];
@@ -1903,8 +1903,51 @@ if (turn("taggun")) {
       else if (Math.abs(r - gg) < 0.08 && Math.abs(gg - b) < 0.08 && r > 0.25) steel++;
       if (b > r * 1.35 && b > gg * 1.05 && b > 0.2) lens++;
     }
-    check("long shape with stock and barrel", max[2] - min[2] > 0.55 && min[2] < -0.15 && max[2] > 0.35 && max[1] > 0.08, { min, max });
+    check("long shape with stock and barrel", max[2] - min[2] > 0.55 && min[2] < -0.15 && max[2] > 0.35 && max[1] > 0.14 && min[1] < -0.075, { min, max });
     check("olive body, black barrel, steel bolt and scope glass", olive > 20 && black > 20 && steel > 4 && lens > 0, { olive, black, steel, lens });
+    check("a separate bolt mesh with metal and black parts", !!bolt().last && bolt().last!.count > 50 && (() => {
+      const b = bolt().last!, c = b.colors; let metal = 0, dark = 0;
+      for (let i = 0; i < b.count; i++) { const r = c[i * 4], gg = c[i * 4 + 1], bb = c[i * 4 + 2]; if (Math.abs(r - gg) < 0.08 && Math.abs(gg - bb) < 0.08 && r > 0.25) metal++; if (Math.max(r, gg, bb) < 0.22) dark++; }
+      return metal > 0 && dark > 0;
+    })());
+    // Every triangle has an inward, reversed partner so the AWP is fully double sided.
+    {
+      const tr = mesh.tris, V = (i: number): V3 => [mesh.verts[i * 3], mesh.verts[i * 3 + 1], mesh.verts[i * 3 + 2]];
+      const fn = (a: V3, b: V3, c: V3): V3 => { const e = sub(b, a), f = sub(c, a); return cross(e, f); };
+      let pairs = 0, badPair = 0, badNormal = 0, shaded = 0, degenerate = 0;
+      for (let i = 0; i + 5 < mesh.indices; i += 6) {
+        const o = [tr[i], tr[i + 1], tr[i + 2]], n = [tr[i + 3], tr[i + 4], tr[i + 5]];
+        const A = V(o[0]), B = V(o[1]), C = V(o[2]), C2 = V(n[0]), B2 = V(n[1]), A2 = V(n[2]);
+        const d1 = length(sub(C2, C)), d2 = length(sub(B2, B)), d3 = length(sub(A2, A));
+        if (d1 < 0.0005 || d1 > 0.0015 || d2 < 0.0005 || d2 > 0.0015 || d3 < 0.0005 || d3 > 0.0015) badPair++;
+        const g1 = fn(A, B, C), g2 = fn(C2, B2, A2), l1 = length(g1), l2 = length(g2);
+        if (l1 < 1e-8 || l2 < 1e-8) degenerate++;
+        else if (dot(g1, g2) / (l1 * l2) > -0.9999) badNormal++;
+        if ([0, 1, 2].some(ch => Math.abs(mesh.colors[o[0] * 4 + ch] - mesh.colors[n[0] * 4 + ch]) > 1e-4)) shaded++;
+        pairs++;
+      }
+      same("every model triangle has a reversed inset partner", [mesh.indices % 6, pairs, badPair, badNormal, degenerate], [0, pairs, 0, 0, 0]);
+      check("inner faces are lit with the opposite normal", shaded > pairs * 0.8, [shaded, pairs]);
+      // The outer shell of every primitive is closed: every directed edge has its reverse.
+      const q = (p: V3) => p.map(v => Math.round(v * 1e5)).join(","), edges = new Map<string, number>();
+      for (let i = 0; i + 2 < mesh.indices; i += 6) {
+        const [a, b, c] = [V(tr[i]), V(tr[i + 1]), V(tr[i + 2])];
+        for (const [u, v] of [[a, b], [b, c], [c, a]] as [V3, V3][]) { const key = `${q(u)}|${q(v)}`; edges.set(key, (edges.get(key) ?? 0) + 1); }
+      }
+      let open = 0;
+      for (const [key, count] of edges) { const [a, b] = key.split("|"); if ((edges.get(`${b}|${a}`) ?? 0) !== count) open++; }
+      same("the outer model shell has no open edges", open, 0);
+      // Muzzle is a solid dark face at the tip and the butt pad closes the rear.
+      let muzzleFaces = 0, muzzleCentre = false, buttFaces = 0;
+      for (let i = 0; i + 2 < mesh.indices; i += 6) {
+        const [a, b, c] = [V(tr[i]), V(tr[i + 1]), V(tr[i + 2])];
+        if (Math.abs(a[2] - max[2]) < 1e-5 && Math.abs(b[2] - max[2]) < 1e-5 && Math.abs(c[2] - max[2]) < 1e-5) muzzleFaces++;
+        if (Math.abs(a[2] - min[2]) < 1e-5 && Math.abs(b[2] - min[2]) < 1e-5 && Math.abs(c[2] - min[2]) < 1e-5 && Math.min(a[0], b[0], c[0]) < -0.015 && Math.max(a[0], b[0], c[0]) > 0.015) buttFaces++;
+        for (const p of [a, b, c]) if (Math.abs(p[0]) < 1e-5 && Math.abs(p[1] - 0.050) < 1e-5 && Math.abs(p[2] - max[2]) < 1e-5) muzzleCentre = true;
+      }
+      check("the muzzle has a solid dark end cap", muzzleFaces >= 10 && muzzleCentre && Math.abs(max[2] - 0.610) < 1e-5, [muzzleFaces, muzzleCentre, max[2]]);
+      check("the butt pad closes the back of the stock", buttFaces > 0 && min[2] < -0.29, [buttFaces, min[2]]);
+    }
     const palm = world.palm("me", "right")!;
     const layer = gun(), inside = palm.fist.place([0, -0.008, 0.012], [0, 0, 0, 1]);
     const want = rotate(qmul(palm.rot, inside.rot), [0, 0, 1]);
@@ -1921,27 +1964,35 @@ if (turn("taggun")) {
     g.me.rightHand.rigTarget.size = 1; g.me.scaleFactor = 1; t.frames(2);
     // The menu on the right hand hides the gun like another held item.
     client.s.rightHand = true; g.poller.rightControllerSecondaryButton = true; t.frames(20);
-    same("menu is open on the right", [client.menu.visible, t.layer("LibPasteTagGun").length, t.layer("LibPasteTagGunBolt").length], [true, 0, 0]);
+    same("menu is open on the right", [client.menu.visible, t.layer("LibPasteTagGun").length, t.layer("LibPasteTagGunBolt").length, t.layer("LibPasteTagGunLaser").length], [true, 0, 0, 0]);
+    check("the hidden laser layer is released", [...F.layers].every((l: any) => l.name !== "LibPasteTagGunLaser"));
     g.poller.rightControllerSecondaryButton = false; t.frames(10);
-    check("gun comes back when the menu closes", t.layer("LibPasteTagGun").length === 1 && t.layer("LibPasteTagGunBolt").length === 1);
+    check("gun comes back when the menu closes", t.layer("LibPasteTagGun").length === 1 && t.layer("LibPasteTagGunBolt").length === 1 && t.layer("LibPasteTagGunLaser").length === 1);
     quiet(t); client.stop(); same("stop cleans the gun", F.layers.size, 0);
   }
 
-  // Recoil and bolt cycle settle back to the exact same hand pose.
+  // Recoil is a small kick and the bolt cycle settles back to the exact same hand pose.
   {
     const t = boot({ cmTagGun: true, wheel: false }), { g, client } = t;
     t.frames(40);
-    const gun = () => t.layer("LibPasteTagGun")[0], bolt = () => t.layer("LibPasteTagGunBolt")[0];
-    const restPos = [...gun().tf.position] as V3, restRot = [...gun().tf.rotation] as Quat, boltPos = [...bolt().tf.position] as V3, boltRot = [...bolt().tf.rotation] as Quat;
+    const gun = () => t.layer("LibPasteTagGun")[0], bolt = () => t.layer("LibPasteTagGunBolt")[0], laser = () => t.layer("LibPasteTagGunLaser")[0];
+    const restPos = [...gun().tf.position] as V3, restRot = [...gun().tf.rotation] as Quat, boltPos = [...bolt().tf.position] as V3, boltRot = [...bolt().tf.rotation] as Quat, laserPos = [...laser().tf.position] as V3, laserRot = [...laser().tf.rotation] as Quat;
+    const qsame = (a: Quat, b: Quat) => Math.abs(a.reduce((n, v, i) => n + v * b[i], 0)) > 0.99999, angle = (a: Quat, b: Quat) => 2 * Math.acos(Math.min(1, Math.abs(a.reduce((n, v, i) => n + v * b[i], 0)))) * 180 / Math.PI;
     g.poller.rightControllerIndexFloat = 1; t.frames(1); g.poller.rightControllerIndexFloat = 0;
-    t.frames(2);
-    check("a shot kicks the gun", length(sub(gun().tf.position, restPos)) > 0.001 && dot(rotate(gun().tf.rotation, [0, 0, 1]), rotate(restRot, [0, 0, 1])) < 0.9999, [gun().tf.position, restPos]);
-    const qsame = (a: Quat, b: Quat) => Math.abs(a.reduce((n, v, i) => n + v * b[i], 0)) > 0.99999;
-    t.frames(8);
-    check("the bolt slides and lifts", length(sub(bolt().tf.position, boltPos)) > 0.004 && !qsame(bolt().tf.rotation, boltRot), [bolt().tf.position, boltPos]);
-    t.frames(30);
+    let maxMove = 0, maxTurn = 0, maxBoltMove = 0, maxBoltTurn = 0, maxLaserMove = 0;
+    for (let i = 0; i < 36; i++) {
+      t.frames(1);
+      maxMove = Math.max(maxMove, length(sub(gun().tf.position, restPos)));
+      maxTurn = Math.max(maxTurn, angle(gun().tf.rotation, restRot));
+      maxBoltMove = Math.max(maxBoltMove, length(sub(bolt().tf.position, boltPos)));
+      maxBoltTurn = Math.max(maxBoltTurn, angle(bolt().tf.rotation, boltRot));
+      maxLaserMove = Math.max(maxLaserMove, length(sub(laser().tf.position, laserPos)));
+    }
+    check("a shot kicks the gun a little", maxMove > 0.001 && maxMove <= 0.03 && maxTurn > 0.1 && maxTurn <= 3, [maxMove, maxTurn]);
+    check("the bolt cycles", maxBoltMove > 0.004 && maxBoltTurn > 5, [maxBoltMove, maxBoltTurn]);
+    check("the laser follows the little kick", maxLaserMove > 0.001, maxLaserMove);
     check("the gun returns to where it was", length(sub(gun().tf.position, restPos)) < 1e-5 && qsame(gun().tf.rotation, restRot), [gun().tf.position, restPos, gun().tf.rotation, restRot]);
-    check("the bolt returns too", length(sub(bolt().tf.position, boltPos)) < 1e-5 && qsame(bolt().tf.rotation, boltRot));
+    check("the bolt and laser return too", length(sub(bolt().tf.position, boltPos)) < 1e-5 && qsame(bolt().tf.rotation, boltRot) && length(sub(laser().tf.position, laserPos)) < 1e-5 && qsame(laser().tf.rotation, laserRot));
     quiet(t); client.stop();
   }
 
@@ -1994,6 +2045,7 @@ if (turn("taggun")) {
     const { g, client, world } = t;
     const fist = Fist.of(SPARE.right)!;
     (world as any).palm = () => ({ pos: [0, 1, 0], rot: [0, 0, 0, 1], size: 1, fist, real: true });
+    for (const [i, r] of g.rigs.slice(1).entries()) { const far: V3 = [100 + i * 10, 1, 100]; r.transform.pos = far; r.head.rigTarget.pos = far; }
     t.frames(3);
     const awp = (client.fun as any).tagAwp;
     const samples = new Float32Array(2400);
@@ -2005,16 +2057,87 @@ if (turn("taggun")) {
       for (const p of (client as any).players) if (!p.local && world.actor(p.key) === rig.Creator.ActorNumber) return p.key as string;
       throw new Error("player key not found");
     };
-    const gun = () => t.layer("LibPasteTagGun")[0];
-    const aim = (dist: number): V3 => {
-      const l = gun(), s = (l.tf.obj as any).size, origin = add(l.tf.position, rotate(l.tf.rotation, [0, 0.050 * s, 0.02 * s])), d = rotate(l.tf.rotation, [0, 0, 1]);
-      return add(origin, [d[0] * dist, d[1] * dist, d[2] * dist]);
+    const gun = () => t.layer("LibPasteTagGun")[0], laser = () => t.layer("LibPasteTagGunLaser")[0];
+    const muzzle = (): V3 => {
+      const l = gun(), s = (l.tf.obj as any).size;
+      return add(l.tf.position, rotate(l.tf.rotation, [0, 0.050 * s, 0.610 * s]));
     };
+    const dir = (): V3 => rotate(gun().tf.rotation, [0, 0, 1]);
+    const aim = (dist: number): V3 => { const o = muzzle(), d = dir(); return add(o, [d[0] * dist, d[1] * dist, d[2] * dist]); };
     const place = (rig: any, dist: number) => { rig.head.rigTarget.pos = aim(dist); };
     const trigger = (hold = 1) => { g.poller.rightControllerIndexFloat = 1; t.frames(hold); g.poller.rightControllerIndexFloat = 0; t.frames(1); };
     const tagMode = () => { g.mode.isCurrentlyTag = true; g.mode.currentIt = g.me.Creator; };
-    const layers = () => t.layer("LibPasteTagGun").length + t.layer("LibPasteTagGunBolt").length;
-    return { ...t, t, awp, clip, reports, keyOf, gun, aim, place, trigger, tagMode, layers, wasIgnored: () => hookIgnored, setIgnored: (v: boolean) => { hookIgnored = v; } };
+    const layers = () => t.layer("LibPasteTagGun").length + t.layer("LibPasteTagGunBolt").length + t.layer("LibPasteTagGunLaser").length;
+    return { ...t, t, awp, clip, reports, keyOf, gun, laser, muzzle, dir, aim, place, trigger, tagMode, layers, wasIgnored: () => hookIgnored, setIgnored: (v: boolean) => { hookIgnored = v; } };
+  }
+
+  // The laser goes from the muzzle along the barrel and ends at the first wall, player or max range.
+  {
+    const s = setup();
+    check("the laser layer is visible", !!s.laser());
+    const layer = s.laser(), before = s.muzzle();
+    check("the laser starts at the muzzle", length(sub(layer.tf.position, before)) < 1e-6 && !!layer.last, [layer.tf.position, before]);
+    const laser = () => {
+      const l = s.laser(), m = l.last!, d = s.dir(), o = l.tf.position;
+      let end = 0, start = Infinity, beamHalf = 0, marker = 0, red = 0;
+      for (let i = 0; i < m.count; i++) {
+        const p: V3 = [o[0] + m.verts[i * 3], o[1] + m.verts[i * 3 + 1], o[2] + m.verts[i * 3 + 2]], rel = sub(p, o);
+        const t = rel[0] * d[0] + rel[1] * d[1] + rel[2] * d[2], perp = length(sub(rel, [d[0] * t, d[1] * t, d[2] * t]));
+        if (Math.abs(perp) <= 0.012) { start = Math.min(start, t); end = Math.max(end, t); beamHalf = Math.max(beamHalf, perp); }
+        if (perp > 0.015) marker++;
+        if (m.colors[i * 4] > m.colors[i * 4 + 1] * 1.8 && m.colors[i * 4] > m.colors[i * 4 + 2] * 1.8) red++;
+      }
+      return { start, end, beamHalf, marker, red, endPoint: [o[0] + d[0] * end, o[1] + d[1] * end, o[2] + d[2] * end] as V3, layer: l, mesh: m };
+    };
+    const full = laser();
+    check("the laser is bright red with a glow and a core", full.red > 20 && full.beamHalf > 0.005 && full.beamHalf < 0.012, [full.red, full.beamHalf]);
+    check("with nothing in the way it stops at maximum range", full.start >= 0 && full.start < 0.01 && full.end >= 40 && full.end < 200, [full.start, full.end]);
+    check("the laser direction is the barrel direction", (() => { const e = full.endPoint, o = s.muzzle(), d = s.dir(), v = sub(e, o), n = length(v) || 1; return (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / n > 0.9999; })());
+    // A wall in front ends the beam there.
+    const wall = s.world.wall.bind(s.world);
+    (s.world as any).wall = () => 10;
+    s.t.frames(1);
+    const atWall = laser();
+    check("the laser stops at a wall", Math.abs(atWall.end - 10) < 0.01 && atWall.marker === 0, [atWall.end, atWall.marker]);
+    (s.world as any).wall = wall;
+    s.t.frames(1);
+    // A player on the line gets the endpoint and a red hit marker.
+    s.place(s.g.rigs[1], 20);
+    s.t.frames(1);
+    const onPlayer = laser();
+    check("the laser stops on a player with a mark", onPlayer.end > 19 && onPlayer.end < 20 && Math.abs(onPlayer.end - 19.7) < 0.1 && onPlayer.marker > 0, [onPlayer.end, onPlayer.marker]);
+    check("the hit mark is red and sits at the laser end", length(sub(onPlayer.endPoint, s.aim(20))) <= 0.35 && onPlayer.red > 20, [length(sub(onPlayer.endPoint, s.aim(20))), onPlayer.red]);
+    // A player off the line does not catch the beam.
+    s.g.rigs[1].head.rigTarget.pos = [5, 1, 0];
+    s.t.frames(1);
+    const off = laser();
+    check("a player off the line leaves the beam at max range", off.end > 40 && off.marker === 0, [off.end, off.marker]);
+    quiet(s.t); s.client.stop();
+    same("stopping frees gun, bolt and laser", F.layers.size, 0);
+  }
+
+  // Tag works at all distances along the laser, and an off-line player is missed silently.
+  {
+    for (const dist of [5, 20, 35, 45]) {
+      const s = setup(), key = s.keyOf(s.g.rigs[1]);
+      s.place(s.g.rigs[1], dist); s.tagMode(); s.t.frames(1);
+      const sounds = s.g.sounds.length;
+      s.trigger();
+      for (let i = 0; i < 80 && s.g.sounds.length === sounds; i++) s.t.frames(1);
+      same(`a player on the laser at ${dist} m is tagged`, [s.reports.length, s.world.tagged(key), s.g.sounds.length - sounds], [1, true, 1]);
+      quiet(s.t); s.client.stop();
+    }
+    {
+      const s = setup();
+      s.place(s.g.rigs[1], 10);
+      const d = s.dir(), side: V3 = [-d[2], 0, d[0]], n = length(side) || 1, off: V3 = [side[0] / n * 2, 0, side[2] / n * 2];
+      s.g.rigs[1].head.rigTarget.pos = add(s.aim(10), off);
+      s.tagMode(); s.t.frames(1);
+      const sounds = s.g.sounds.length;
+      s.trigger(); s.t.frames(90);
+      same("a player 2 m to the side is not tagged and stays quiet", [s.reports.length, s.g.sounds.length - sounds], [0, 0]);
+      quiet(s.t); s.client.stop();
+    }
   }
 
   // A successful shot tags through the real game logic and only then plays the AWP sound.
@@ -2059,7 +2182,7 @@ if (turn("taggun")) {
     s.g.walls.push([s.aim(2)[2], -10, 10]);
     s.trigger(); s.t.frames(5);
     same("a wall stops the shot", [s.reports.length, s.g.sounds.length === sounds], [0, true]);
-    s.g.walls.length = 0; s.t.frames(45); s.place(s.g.rigs[1], 45); s.trigger(); s.t.frames(5);
+    s.g.walls.length = 0; s.t.frames(45); s.place(s.g.rigs[1], 120); s.trigger(); s.t.frames(5);
     same("a target beyond range is not picked", s.reports.length, 0);
     s.t.frames(45); s.place(s.g.rigs[1], 5);
     s.g.mode.currentIt = s.g.rigs[2].Creator; // not it any more, so the game refuses LocalCanTag
@@ -2158,10 +2281,12 @@ if (turn("taggun")) {
     same("sound loaded while on", [sound.activeCount, !!s.awp.clip], [1, true]);
     s.client.s.cmTagGun = false; s.t.frames(2);
     same("off frees the clip and layers", [s.awp.clip, s.awp.samples, sound.activeCount, s.layers()], [null, null, 0, 0]);
+    same("gun, bolt and laser layers are gone", ["LibPasteTagGun", "LibPasteTagGunBolt", "LibPasteTagGunLaser"].map(n => s.layer(n).length), [0, 0, 0]);
     s.client.s.cmTagGun = true; s.t.frames(2);
-    same("on again recreates the layers and sound owner", [s.layers(), sound.activeCount], [2, 1]);
+    same("on again recreates the layers and sound owner", [s.layers(), sound.activeCount], [3, 1]);
     s.client.stop();
     same("stop cleans everything", [sound.activeCount, s.awp.clip, s.layers(), F.layers.size], [0, null, 0, 0]);
+    check("no Tag Gun layer stays after stop", ["LibPasteTagGun", "LibPasteTagGunBolt", "LibPasteTagGunLaser"].every(n => [...F.layers].every((l: any) => l.name !== n)));
     quiet(s.t);
   }
 }
