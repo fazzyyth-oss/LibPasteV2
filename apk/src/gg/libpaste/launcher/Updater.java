@@ -24,6 +24,21 @@ class Updater {
 
     /** Null when nothing was released yet. */
     Build newest() throws Exception {
+        Exception first = null;
+        try {
+            Build api = fromApi();
+            if (api != null) return api;
+        } catch (Exception e) { first = e; }
+        // If the GitHub API is rate limited or blocked, the normal release page still tells us the newest tag.
+        try {
+            Build web = fromWeb();
+            if (web != null) return web;
+        } catch (Exception e) { if (first == null) first = e; }
+        if (first != null) throw first;
+        return null;
+    }
+
+    private Build fromApi() throws Exception {
         HttpURLConnection c = open(repo + "/releases?per_page=20", "application/vnd.github+json");
         JSONArray all;
         try {
@@ -62,6 +77,45 @@ class Updater {
             best = b;
         }
         return best;
+    }
+
+    /** Follows github.com/OWNER/REPO/releases/latest to its tag without using the API. */
+    private Build fromWeb() throws Exception {
+        String prefix = "https://api.github.com/repos/";
+        if (!repo.startsWith(prefix)) return null;
+        String base = "https://github.com/" + repo.substring(prefix.length());
+        HttpURLConnection c = (HttpURLConnection) new URL(base + "/releases/latest").openConnection();
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(15000);
+        c.setUseCaches(false);
+        c.setRequestProperty("User-Agent", "LibPaste");
+        int answer;
+        String where;
+        try {
+            answer = c.getResponseCode();
+            where = c.getHeaderField("Location");
+        } finally {
+            c.disconnect();
+        }
+        if (answer < 300 || answer >= 400 || where == null) return null;
+        int at = where.indexOf("/tag/");
+        if (at < 0) return null;
+        String tag = where.substring(at + 5);
+        int end = tag.indexOf('?');
+        if (end >= 0) tag = tag.substring(0, end);
+        end = tag.indexOf('#');
+        if (end >= 0) tag = tag.substring(0, end);
+        long code = codeOf(tag);
+        if (code <= 0) return null;
+        Build b = new Build();
+        b.code = code;
+        b.name = tag;
+        b.notes = "";
+        b.size = 0;
+        b.digest = "";
+        b.url = base + "/releases/download/" + tag + "/" + FILE;
+        return b;
     }
 
     /** Turns build-313000001 or 3.13.1 tags into the version code of the app. */

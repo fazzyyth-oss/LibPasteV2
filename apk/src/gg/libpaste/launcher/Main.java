@@ -66,8 +66,10 @@ public class Main extends Activity {
     /** The newer build that was found. */
     private Updater.Build found;
     private String versionName = "";
-    private boolean shown, busy;
+    private boolean shown, busy, checking;
     private String shownHead = "";
+    private long checkedAt = 0;
+    private int quietRetries = 0;
     /** While this is true the text on screen comes from the status file. */
     private boolean following;
 
@@ -88,7 +90,12 @@ public class Main extends Activity {
         check(true);
     }
 
-    @Override protected void onResume() { super.onResume(); shown = true; if (following) follow.run(); }
+    @Override protected void onResume() {
+        super.onResume();
+        shown = true;
+        if (following) follow.run();
+        else if (!busy && !checking && found == null && System.currentTimeMillis() - checkedAt > 15000) check(true);
+    }
     @Override protected void onPause() { super.onPause(); shown = false; main.removeCallbacks(follow); }
 
     // ---- what the buttons do
@@ -247,6 +254,9 @@ public class Main extends Activity {
 
     /** At the start it only speaks up when there is something to tell. */
     private void check(final boolean quiet) {
+        if (checking) return;
+        checking = true;
+        checkedAt = System.currentTimeMillis();
         if (!quiet) { busy(true); say("Auto Update", "Looking for a new version on GitHub...", SOFT); }
         new Thread() {
             @Override public void run() {
@@ -260,17 +270,26 @@ public class Main extends Activity {
                 final Exception problem = bad;
                 main.post(new Runnable() {
                     @Override public void run() {
+                        checking = false;
                         if (quiet && busy) return;
                         if (!quiet) busy(false);
-                        if (problem != null) { if (!quiet) say("Auto Update", "GitHub could not be reached. Is your internet on?\n\n" + problem.getMessage(), BAD); }
-                        else if (build != null) {
-                            found = build;
-                            say(build.name + " is ready", (build.notes.isEmpty() ? "" : build.notes + "\n\n") + "Tap the banner at the top to install it. Your settings and capes stay.", SOFT);
-                            showUpdateBanner(build);
-                        } else if (!quiet) {
-                            found = null;
-                            hideUpdateBanner();
-                            say("All good", "You already have the newest version.", SOFT);
+                        if (problem != null) {
+                            if (!quiet) say("Auto Update", "GitHub could not be reached. Is your internet on?\n\n" + problem.getMessage(), BAD);
+                            else if (found == null && quietRetries < 2) {
+                                quietRetries++;
+                                main.postDelayed(new Runnable() { @Override public void run() { if (shown && !busy && !checking && found == null) check(true); } }, 15000);
+                            }
+                        } else {
+                            quietRetries = 0;
+                            if (build != null) {
+                                found = build;
+                                say(build.name + " is ready", (build.notes.isEmpty() ? "" : build.notes + "\n\n") + "Tap the banner at the top to install it. Your settings and capes stay.", SOFT);
+                                showUpdateBanner(build);
+                            } else if (!quiet) {
+                                found = null;
+                                hideUpdateBanner();
+                                say("All good", "You already have the newest version.", SOFT);
+                            }
                         }
                         label();
                     }
