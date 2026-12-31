@@ -1,6 +1,8 @@
 package gg.libpaste.launcher;
 
 import android.app.Activity;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
@@ -10,6 +12,7 @@ import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Outline;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
@@ -49,24 +52,24 @@ import java.util.Arrays;
 
 /** One big button that sets everything up and starts Gorilla Tag with the menu. */
 public class Main extends Activity {
-    // Apple system colours on the light iOS surface.
-    static final int BG = 0xffF2F2F7, TEXT = 0xff1C1C1E, SECONDARY = 0xff6C6C70, TERTIARY = 0xff8E8E93;
-    static final int SEPARATOR = 0x2E3C3C43, BLUE = 0xff007AFF, GREEN = 0xff34C759, RED = 0xffFF3B30, ORANGE = 0xffFF9500;
-    static final int CARD = 0xe6FFFFFF, CARD_LOW = 0xd9FFFFFF;
-    static final int BAD = RED, SOFT = SECONDARY;
+    // Colours follow the selected iOS light or dark surface.
+    int BG, TEXT, SECONDARY, TERTIARY, SEPARATOR, BLUE, GREEN, RED, ORANGE, CARD, CARD_LOW, NOTE_TOP, NOTE_LOW, POPUP_TOP, POPUP_LOW, BANNER_TOP, BANNER_LOW, BANNER_EDGE, BAD, SOFT;
     static final String NO_ROOT = "LibPaste has no root yet.\n\n1. Open SukiSU and go to Superuser\n2. Find LibPaste and turn it on\n3. Close this app fully and open it again";
     static final String UPDATE_REPO = "https://api.github.com/repos/fazzyyth-oss/LibPasteV2";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private TextView launch, stop, log, update, title, detail, banner;
     private View statusDot;
+    private boolean dark;
+    private String currentDetail = "";
+    private int currentColor = 0;
     private FrameLayout root;
     private File pack, status;
     private Updater updater;
     /** The newer build that was found. */
     private Updater.Build found;
     private String versionName = "";
-    private boolean shown, busy, checking;
+    private boolean shown, busy, checking, autoUpdate;
     private String shownHead = "";
     private long checkedAt = 0;
     private int quietRetries = 0;
@@ -75,9 +78,9 @@ public class Main extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        dark = getSharedPreferences("libpaste_ui", MODE_PRIVATE).getBoolean("dark", false);
+        applyPalette();
+        applySystemBars();
         try {
             String name = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
             versionName = name == null ? "" : name;
@@ -88,6 +91,52 @@ public class Main extends Activity {
         build();
         say("Ready", "Press the button and your game opens with the menu in it.", SOFT);
         check(true);
+    }
+
+    private void applyPalette() {
+        if (dark) {
+            BG = 0xff000000; TEXT = 0xffF5F5F7; SECONDARY = 0xffA1A1A6; TERTIARY = 0xff8E8E93;
+            SEPARATOR = 0x29FFFFFF;
+            BLUE = 0xff0A84FF; GREEN = 0xff30D158; RED = 0xffFF453A; ORANGE = 0xffFF9F0A;
+            CARD = 0xE01C1C1E; CARD_LOW = 0xD11C1C1E;
+            NOTE_TOP = 0xD91C1C1E; NOTE_LOW = 0xCC1C1C1E;
+            POPUP_TOP = 0xF21C1C1E; POPUP_LOW = 0xE61C1C1E;
+            BANNER_TOP = 0xF21C1C1E; BANNER_LOW = 0xE61A2434; BANNER_EDGE = 0x660A84FF;
+        } else {
+            BG = 0xffF2F2F7; TEXT = 0xff1C1C1E; SECONDARY = 0xff6C6C70; TERTIARY = 0xff8E8E93;
+            SEPARATOR = 0x2E3C3C43;
+            BLUE = 0xff007AFF; GREEN = 0xff34C759; RED = 0xffFF3B30; ORANGE = 0xffFF9500;
+            CARD = 0xe6FFFFFF; CARD_LOW = 0xd9FFFFFF;
+            NOTE_TOP = 0xE0FFFFFF; NOTE_LOW = 0xD1FFFFFF;
+            POPUP_TOP = 0xF2FFFFFF; POPUP_LOW = 0xE6FFFFFF;
+            BANNER_TOP = 0xF2FFFFFF; BANNER_LOW = 0xE0EEF6FF; BANNER_EDGE = 0x4D007AFF;
+        }
+        BAD = RED;
+        SOFT = SECONDARY;
+    }
+
+    private void applySystemBars() {
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        int flags = dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+    }
+
+    private void toggleTheme() {
+        boolean wasBad = currentColor == BAD;
+        dark = !dark;
+        SharedPreferences prefs = getSharedPreferences("libpaste_ui", MODE_PRIVATE);
+        prefs.edit().putBoolean("dark", dark).apply();
+        applyPalette();
+        applySystemBars();
+        build();
+        say(shownHead, currentDetail, wasBad ? BAD : SOFT);
+        if (found != null && banner != null) {
+            banner.setText("Update available: " + found.name);
+            banner.setVisibility(View.VISIBLE);
+            banner.setAlpha(1f);
+            banner.setTranslationY(0f);
+        }
     }
 
     @Override protected void onResume() {
@@ -183,7 +232,7 @@ public class Main extends Activity {
     private void showUpdatePopup() {
         final LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(new GlassDrawable(dp(20), 0xF2FFFFFF, 0xE6FFFFFF, SEPARATOR, true));
+        box.setBackground(new GlassDrawable(dp(20), POPUP_TOP, POPUP_LOW, SEPARATOR, true));
         box.setPadding(dp(18), dp(14), dp(18), dp(16));
         box.addView(text("Installed version", 13, SECONDARY, false));
         TextView ver = text(versionName, 18, TEXT, true);
@@ -192,8 +241,8 @@ public class Main extends Activity {
         box.addView(ver, vlp);
         final boolean has = found != null;
         TextView act = button(has ? "Update Now" : "Check for Updates", 15,
-                new GlassDrawable(dp(18), has ? 0xFF0A84FF : CARD, has ? BLUE : CARD_LOW, has ? 0x1F000000 : SEPARATOR, true),
-                has ? 0xFFFFFFFF : BLUE, has ? 0x40FFFFFF : 0x1F000000, has ? 4 : 1, new View.OnClickListener() {
+                new GlassDrawable(dp(18), has ? 0xFF0A84FF : CARD, has ? BLUE : CARD_LOW, has ? 0x33000000 : SEPARATOR, true),
+                has ? 0xFFFFFFFF : BLUE, has ? 0x40FFFFFF : (dark ? 0x29FFFFFF : 0x1F000000), has ? 4 : 1, new View.OnClickListener() {
             @Override public void onClick(View v) { }
         });
         act.setPadding(dp(18), dp(10), dp(18), dp(10));
@@ -283,8 +332,10 @@ public class Main extends Activity {
                             quietRetries = 0;
                             if (build != null) {
                                 found = build;
-                                say(build.name + " is ready", (build.notes.isEmpty() ? "" : build.notes + "\n\n") + "Tap the banner at the top to install it. Your settings and capes stay.", SOFT);
+                                autoUpdate = true;
+                                say(build.name + " is ready", (build.notes.isEmpty() ? "" : build.notes + "\n\n") + "Downloading the update automatically. Your settings and capes stay.", SOFT);
                                 showUpdateBanner(build);
+                                tryAutoUpdate();
                             } else if (!quiet) {
                                 found = null;
                                 hideUpdateBanner();
@@ -298,7 +349,16 @@ public class Main extends Activity {
         }.start();
     }
 
+    private void tryAutoUpdate() {
+        if (!autoUpdate || found == null || busy || checking || following) return;
+        autoUpdate = false;
+        main.postDelayed(new Runnable() {
+            @Override public void run() { if (!busy && found != null) install(); }
+        }, 150);
+    }
+
     private void install() {
+        if (busy || found == null) return;
         final Updater.Build build = found;
         busy(true);
         say("Updating", "Downloading " + build.name + "...", SOFT);
@@ -382,11 +442,14 @@ public class Main extends Activity {
     private void busy(boolean on) {
         busy = on;
         for (TextView b : new TextView[] { launch, stop, log, update }) { b.setEnabled(!on); b.setAlpha(on ? 0.45f : 1f); }
+        if (!on && autoUpdate) main.postDelayed(new Runnable() { @Override public void run() { tryAutoUpdate(); } }, 300);
     }
 
     private void say(String head, String text, int color) {
         boolean changed = !head.equals(shownHead);
         shownHead = head;
+        currentDetail = text;
+        currentColor = color;
         title.setText(head);
         title.setTextColor(color == BAD ? BAD : TEXT);
         detail.setText(text);
@@ -511,6 +574,19 @@ public class Main extends Activity {
         LinearLayout.LayoutParams titleBox = new LinearLayout.LayoutParams(0, wrap, 1f);
         titleBox.leftMargin = dp(14);
         header.addView(titles, titleBox);
+
+        // Top-right button switches between the light and dark iOS surfaces.
+        FrameLayout themeButton = new FrameLayout(this);
+        GlassDrawable themeBg = new GlassDrawable(dp(22), CARD, CARD_LOW, SEPARATOR, true);
+        themeButton.setBackground(new RippleDrawable(ColorStateList.valueOf(dark ? 0x33FFFFFF : 0x1F000000), themeBg, mask(dp(22))));
+        elevate(themeButton, dp(22), 2);
+        themeButton.setClickable(true);
+        themeButton.setFocusable(true);
+        themeButton.setContentDescription(dark ? "Switch to light theme" : "Switch to dark theme");
+        themeButton.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleTheme(); } });
+        pressable(themeButton);
+        themeButton.addView(new ThemeIconView(this, dark, dark ? ORANGE : 0xFF5856D6), new FrameLayout.LayoutParams(full, full));
+        header.addView(themeButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
         page.addView(header, box(full, wrap, 0, 0));
 
         // Notice card.
@@ -519,7 +595,7 @@ public class Main extends Activity {
         notice.setCompoundDrawablePadding(dp(10));
         notice.setLineSpacing(dp(2), 1f);
         notice.setPadding(dp(16), dp(13), dp(16), dp(13));
-        notice.setBackground(new GlassDrawable(dp(20), 0xE0FFFFFF, 0xD1FFFFFF, SEPARATOR, true));
+        notice.setBackground(new GlassDrawable(dp(20), NOTE_TOP, NOTE_LOW, SEPARATOR, true));
         elevate(notice, dp(20), 2);
         page.addView(notice, box(full, wrap, 0, dp(16)));
 
@@ -541,7 +617,7 @@ public class Main extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(22), dp(20), dp(22), dp(18));
-        card.setBackground(new GlassDrawable(dp(28), 0xEBFFFFFF, 0xDAFFFFFF, SEPARATOR, true));
+        card.setBackground(new GlassDrawable(dp(28), CARD, CARD_LOW, SEPARATOR, true));
         elevate(card, dp(28), 4);
 
         LinearLayout statusRow = new LinearLayout(this);
@@ -591,7 +667,7 @@ public class Main extends Activity {
         banner.setCompoundDrawablesRelativeWithIntrinsicBounds(bullet(BLUE), null, null, null);
         banner.setCompoundDrawablePadding(dp(10));
         banner.setPadding(dp(22), dp(13), dp(22), dp(13));
-        banner.setBackground(new GlassDrawable(dp(22), 0xF2FFFFFF, 0xE0EEF6FF, 0x4D007AFF, true));
+        banner.setBackground(new GlassDrawable(dp(22), BANNER_TOP, BANNER_LOW, BANNER_EDGE, true));
         elevate(banner, dp(22), 10);
         banner.setClickable(true);
         banner.setFocusable(true);
@@ -606,17 +682,24 @@ public class Main extends Activity {
     }
 
     /** Soft pastel blue, lilac and pink washes behind the frosted glass. */
-    private static final class WashDrawable extends Drawable {
+    private final class WashDrawable extends Drawable {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         @Override public void draw(Canvas canvas) {
             float w = getBounds().width(), h = getBounds().height();
             canvas.drawColor(BG);
             float big = Math.max(w, h);
-            blob(canvas, w * 0.08f, h * 0.10f, big * 0.60f, 0x66CFE3FF, 0x00CFE3FF);
-            blob(canvas, w * 0.88f, h * 0.16f, big * 0.54f, 0x55E7DAFF, 0x00E7DAFF);
-            blob(canvas, w * 0.60f, h * 0.92f, big * 0.52f, 0x4DFFE1EC, 0x00FFE1EC);
-            blob(canvas, w * 0.18f, h * 0.86f, big * 0.44f, 0x40E9F5FF, 0x00E9F5FF);
+            if (dark) {
+                blob(canvas, w * 0.08f, h * 0.10f, big * 0.60f, 0x381A6BFF, 0x001A6BFF);
+                blob(canvas, w * 0.88f, h * 0.16f, big * 0.54f, 0x308E5BFF, 0x008E5BFF);
+                blob(canvas, w * 0.60f, h * 0.92f, big * 0.52f, 0x2EFF375F, 0x00FF375F);
+                blob(canvas, w * 0.18f, h * 0.86f, big * 0.44f, 0x241F8FFF, 0x001F8FFF);
+            } else {
+                blob(canvas, w * 0.08f, h * 0.10f, big * 0.60f, 0x66CFE3FF, 0x00CFE3FF);
+                blob(canvas, w * 0.88f, h * 0.16f, big * 0.54f, 0x55E7DAFF, 0x00E7DAFF);
+                blob(canvas, w * 0.60f, h * 0.92f, big * 0.52f, 0x4DFFE1EC, 0x00FFE1EC);
+                blob(canvas, w * 0.18f, h * 0.86f, big * 0.44f, 0x40E9F5FF, 0x00E9F5FF);
+            }
         }
 
         private void blob(Canvas canvas, float cx, float cy, float r, int center, int edge) {
@@ -670,5 +753,44 @@ public class Main extends Activity {
         @Override public void setAlpha(int alpha) { }
         @Override public void setColorFilter(ColorFilter colorFilter) { }
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    /** Sun in dark mode and crescent moon in light mode. */
+    private static final class ThemeIconView extends View {
+        private final boolean sun;
+        private final int color;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        ThemeIconView(Context context, boolean sun, int color) {
+            super(context);
+            this.sun = sun;
+            this.color = color;
+            paint.setColor(color);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float w = getWidth(), h = getHeight(), cx = w / 2f, cy = h / 2f, s = Math.min(w, h);
+            paint.setColor(color);
+            paint.setStyle(Paint.Style.FILL);
+            if (sun) {
+                canvas.drawCircle(cx, cy, s * 0.145f, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setStrokeWidth(s * 0.055f);
+                for (int i = 0; i < 8; i++) {
+                    double a = i * Math.PI / 4;
+                    float c = (float) Math.cos(a), n = (float) Math.sin(a);
+                    canvas.drawLine(cx + c * s * 0.245f, cy + n * s * 0.245f, cx + c * s * 0.34f, cy + n * s * 0.34f, paint);
+                }
+            } else {
+                float r = s * 0.22f;
+                Path moon = new Path();
+                moon.addCircle(cx - s * 0.025f, cy, r, Path.Direction.CW);
+                Path cut = new Path();
+                cut.addCircle(cx + r * 0.62f, cy - r * 0.40f, r * 0.86f, Path.Direction.CW);
+                moon.op(cut, Path.Op.DIFFERENCE);
+                canvas.drawPath(moon, paint);
+            }
+        }
     }
 }
