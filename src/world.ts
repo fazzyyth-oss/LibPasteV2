@@ -168,8 +168,8 @@ export interface World {
   quiet(): void;
   /** Lets go of everything it found in the maps. */
   forget?(): void;
-  /** Sends a sound through your own voice chat at 24000 numbers per second. Null gives your mic back. */
-  speak(data: Float32Array | null, hear: boolean): "ok" | "muted" | "no";
+  /** Sends a sound through your own voice chat at 24000 numbers per second. selfData is what you hear when it differs from what others get. Null gives your mic back. */
+  speak(data: Float32Array | null, hear: boolean, selfData?: Float32Array): "ok" | "muted" | "no";
   /** Restarts the microphone and voice chain without touching the mute or push to talk settings. */
   fixVoice?(): { ok: boolean; message: string };
 

@@ -111,7 +111,7 @@ export const CHOICES: Record<Choice, readonly string[]> = {
   gameFoe: ["Friend", "Easy Bot", "Normal Bot", "Hard Bot"],
   boardSize: ["Small", "Normal", "Big"],
   boardLook: ["Wood", "Theme"],
-  clipPower: ["Quiet", "Normal"],
+  clipPower: ["Quiet", "Normal", "Loud"],
   tagAwpMode: ["TagAWP", "TagAWPvoice"],
   lidarColor: ["Distance", "Theme", "Height", "White"],
   lidarDots: ["10000", "20000", "40000"],

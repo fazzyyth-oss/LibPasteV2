@@ -1,7 +1,7 @@
 import { read } from "../src/ui.ts";
 import { ago, forget, keep, visit, visits } from "../src/visits.ts";
 import { BUILTIN } from "../src/builtin.ts";
-import { polish, wav } from "../src/clips.ts";
+import { polish, polishLoud, wav } from "../src/clips.ts";
 import { Client } from "../src/client.ts";
 import { GorillaTag, modeName, platformFromItems, platformName } from "../src/game.ts";
 import { verdict, watched } from "../src/checker.ts";
@@ -1276,6 +1276,10 @@ if (turn()) {
   const rms = (d: Float32Array) => { let s = 0; for (const x of d) s += x * x; return Math.sqrt(s / d.length); };
   const loud = polish(wav(wave(44100, 44100, 1, 2))!, 0.1), quiet_ = polish(wav(wave(8000, 8000, 0.1))!, 0.1), long = polish(wav(wave(44100 * 12, 44100, 1))!, 0.1);
   same("one second stays one second", [loud.length, quiet_.length, long.length], [24000, 24000, 288000]); check("earrape gets turned down", rms(loud) < 0.101 && rms(loud) > 0.09, rms(loud)); check("no hard edges", loud[0] === 0 && Math.abs(loud[23999]) < 0.01); same("not a sound", [wav(new Uint8Array(10)), wav(new Uint8Array(90))], [null, null]); const cut = wave(100, 44100, 1); same("cut off file", wav(cut.subarray(0, 100))!.data.length, 28);
+  const [hearLoud, sendLoud] = polishLoud(wav(wave(44100, 44100, 1, 2))!, 0.1, 0.25);
+  check("Loud keeps your own copy the same", hearLoud.length === loud.length && hearLoud.every((v, i) => Math.abs(v - loud[i]) < 1e-7));
+  check("Loud is louder for other players", rms(sendLoud) > rms(loud) * 2 && rms(sendLoud) > 0.24, [rms(loud), rms(sendLoud)]);
+  check("Loud never clips", sendLoud.every(v => Math.abs(v) <= 0.95001)); same("Loud is a clip volume choice", CHOICES.clipPower, ["Quiet", "Normal", "Loud"]);
   const files: Files = { read: n => (n === "libpaste-sounds.txt" ? "libpaste-sound-0.wav|vine_boom\nlibpaste-sound-1.wav|брат\nlibpaste-sound-2.wav|broken\n../../x.wav|evil\nlibpaste-sound-3.exe|bad" : undefined), write: () => {}, bytes: n => (n === "libpaste-sound-0.wav" ? wave(44100, 44100, 1) : n === "libpaste-sound-1.wav" ? wave(44100 * 12, 44100, 1) : new Uint8Array(50)) };
   const t = boot({}, undefined, files), { g, client } = t, mic = g.mic, state = () => [mic.SourceType, mic.AudioClip === "old", mic.LoopAudioClip], usual = [2, true, true], wait = (ms: number) => { t.frames(Math.ceil(ms / 11)); };
   t.frames(40); PUBLIC(g); t.open(); t.page("item:page.Soundboard"); t.frames(5); same("the good ones", client.clips.mine.map(m => m.name), [...BUILTIN.map(b => b[0]), "vine boom", "брат", "broken"]);
@@ -1286,6 +1290,15 @@ if (turn()) {
   client.clips.press("broken", Date.now()); t.frames(5); same("broken file", [state(), client.clips.playing], [usual, null]); client.clips.press("vine boom", Date.now()); t.frames(5); same("on", mic.SourceType, 1); g.net.InRoom = false; wait(250); same("leaving", state(), usual); g.net.InRoom = true; PRIVATE(g); wait(250); client.clips.press("vine boom", Date.now()); t.frames(5); same("on again", mic.SourceType, 1); client.stop(); same("stopping gives it back", state(), usual); quiet(t);
   const gone = boot({}, g => { F.classes.get("Photon.Voice.Unity.Recorder")!.strip("RestartRecording"); }, files); gone.frames(40); PRIVATE(gone.g); gone.client.clips.press("vine boom", Date.now()); gone.frames(5); same("a game without it", [gone.client.clips.playing, gone.g.mic.SourceType], [null, 2]); quiet(gone);
   const bad = boot({}, g => { g.restarts.bad = true; }, files); bad.frames(40); PRIVATE(bad.g); bad.client.clips.press("vine boom", Date.now()); bad.frames(5); same("an error gives the mic back", [bad.client.clips.playing, bad.g.mic.SourceType, bad.g.mic.AudioClip], [null, 2, "old"]);
+  {
+    const l = boot({ clipPower: 2 }, undefined, files), { g, client, ui } = l, mic = g.mic, wait = (ms: number) => l.frames(Math.ceil(ms / 11));
+    l.frames(40); PUBLIC(g); l.open(); l.page("item:page.Soundboard"); l.frames(5);
+    same("the menu shows Loud", ui.list().filter((i: any) => i.id === "clips.power").map((i: any) => read(i.label)), ["Clip Volume: Loud"]);
+    l.poke("item:clip.vine boom"); wait(300);
+    same("Loud plays", [mic.SourceType, client.clips.playing], [1, "vine boom"]);
+    check("Loud sends one copy and plays your own normal copy", !!mic.AudioClip && !!g.sounds.at(-1) && mic.AudioClip !== g.sounds.at(-1) && mic.AudioClip.n === 24000 && g.sounds.at(-1).n === 24000);
+    l.poke("item:clip.vine boom"); l.frames(5); same("Loud stops cleanly", [mic.SourceType, mic.AudioClip === "old", client.clips.playing], [2, true, null]); client.stop(); quiet(l);
+  }
 }
 if (turn()) {
   // The soundboard buttons: Refresh Sounds and Fix Microphone.

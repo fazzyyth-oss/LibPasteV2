@@ -12,7 +12,7 @@ const LIST = "libpaste-sounds.txt", CMD = "libpaste-sounds.cmd", STATUS = "libpa
 /** Quiet time after every clip in milliseconds. */
 export const PAUSE = 0;
 /** The loudest that a third of a second of any clip may be. Loud files get turned down to this. */
-const LOUDEST = [0.05, 0.1], PEAK = 0.7, PIECE = 4000;
+const LOUDEST = [0.05, 0.1, 0.25], PEAK = 0.7, PEAK_LOUD = 0.95, PIECE = 4000;
 
 /** One channel at whatever speed the file had. */
 interface Raw { data: Float32Array; rate: number }
@@ -43,6 +43,8 @@ export function wav(file: Uint8Array): Raw | null {
 
 /** Same speed and never too loud and no hard edges. */
 export function polish(raw: Raw, loudest: number): Float32Array { const work = polishing(raw, loudest); for (;;) { const r = work.next(); if (r.done) return r.value; } }
+/** Loud mode: your own copy stays the same as Normal, the copy sent to other players is louder. */
+export function polishLoud(raw: Raw, normal: number, loud: number): [Float32Array, Float32Array] { const work = polishingLoud(raw, normal, loud); for (;;) { const r = work.next(); if (r.done) return r.value; } }
 /** The same in small pieces. */
 function* polishing({ data, rate }: Raw, loudest: number): Generator<void, Float32Array> {
   const n = Math.min(Math.floor((data.length * RATE) / rate), RATE * LONGEST), out = new Float32Array(n), step = rate / RATE;
@@ -63,16 +65,42 @@ function* polishing({ data, rate }: Raw, loudest: number): Generator<void, Float
   return out;
 }
 
+function* polishingLoud({ data, rate }: Raw, normal: number, loud: number): Generator<void, [Float32Array, Float32Array]> {
+  const n = Math.min(Math.floor((data.length * RATE) / rate), RATE * LONGEST), out = new Float32Array(n), step = rate / RATE;
+  for (let i = 0; i < n; i++) {
+    if (i % PIECE === PIECE - 1) yield;
+    const at = i * step;
+    if (step <= 1) { const k = Math.floor(at), f = at - k, a = data[k]; out[i] = a + ((data[k + 1] ?? a) - a) * f; continue; }
+    let sum = 0, all = 0;
+    for (let k = Math.floor(at); k < at + step && k < data.length; k++) { const part = Math.min(k + 1, at + step) - Math.max(k, at); sum += data[k] * part; all += part; }
+    out[i] = all ? sum / all : 0;
+  }
+  let peak = 0, rms = 0; const block = Math.min(Math.round(RATE * 0.3), n);
+  for (let i = 0; i < n; i++) { if (!Number.isFinite(out[i])) out[i] = 0; peak = Math.max(peak, Math.abs(out[i])); if (i % PIECE === PIECE - 1) yield; }
+  for (let from = 0; block && from < n; from += block >> 1) { yield; const end = Math.min(n, from + block); let sum = 0; for (let i = from; i < end; i++) sum += out[i] * out[i]; rms = Math.max(rms, Math.sqrt(sum / block)); }
+  const own = peak ? Math.min(PEAK / peak, normal / rms, 4) : 0, other = peak ? Math.min(PEAK_LOUD / peak, loud / rms, 8) : 0;
+  const hear = new Float32Array(n), send = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const edge = Math.min(1, i / 120, (n - i) / 480);
+    hear[i] = out[i] * own * edge;
+    send[i] = out[i] * other * edge;
+    if (i % PIECE === PIECE - 1) yield;
+  }
+  return [hear, send];
+}
+
+interface Ready { hear: Float32Array; send?: Float32Array }
+
 export interface Clip { id: string; name: string; file: string; /** Comes with the menu. */ data?: string }
 const OURS: Clip[] = BUILTIN.map(([name, data]) => ({ id: name, name, file: "", data }));
-type Job = { clip: Clip; mp3: Mp3 | null; raw: Raw | null; work: Generator<void, Float32Array> | null; key: string };
+type Job = { clip: Clip; mp3: Mp3 | null; raw: Raw | null; work: Generator<void, Float32Array | [Float32Array, Float32Array]> | null; key: string };
 
 /** Your own sounds through your own voice chat in any room. */
 export class Clips {
   mine: Clip[] = OURS;
   private readAt = -1e9;
   private seenAt = -1e9;
-  private ready = new Map<string, Float32Array>();
+  private ready = new Map<string, Ready>();
   private job: Job | null = null;
   private now: { id: string; end: number } | null = null;
   private next = 0;
@@ -174,9 +202,10 @@ export class Clips {
   private key(id: string) { return `${this.s.clipPower} ${id}`; }
 
   private play(id: string, now: number) {
-    const data = this.ready.get(this.key(id))!, answer = this.world.speak(data, this.s.clipHear);
+    const ready = this.ready.get(this.key(id))!;
+    const answer = ready.send ? this.world.speak(ready.send, this.s.clipHear, ready.hear) : this.world.speak(ready.hear, this.s.clipHear);
     if (answer !== "ok") { this.tell(answer === "muted" ? "Your mic is off so nobody would hear it" : "Could not get into the voice chat"); return; }
-    this.now = { id, end: now + (data.length / RATE) * 1000 + 150 };
+    this.now = { id, end: now + (ready.hear.length / RATE) * 1000 + 150 };
     this.checkAt = now + 100;
   }
 
@@ -207,12 +236,17 @@ export class Clips {
       if (job.raw) return;
     }
     if (!job.raw || job.raw.data.length < job.raw.rate / 50) { this.job = null; return this.tell("Sounds have to be MP3 or WAV"); }
-    if (!job.work) { job.work = polishing(job.raw, LOUDEST[this.s.clipPower]); job.key = this.key(job.clip.id); }
+    if (!job.work) {
+      const power = this.s.clipPower;
+      job.work = power === 2 ? polishingLoud(job.raw, LOUDEST[1], LOUDEST[2]) : polishing(job.raw, LOUDEST[power]);
+      job.key = this.key(job.clip.id);
+    }
     const end = Date.now() + 3; let r;
     do r = job.work.next(); while (!r.done && Date.now() < end);
     if (!r.done) return;
     this.job = null;
-    this.ready.set(job.key, r.value);
+    const result = r.value;
+    this.ready.set(job.key, Array.isArray(result) ? { hear: result[0], send: result[1] } : { hear: result });
     while (this.ready.size > KEEP) this.ready.delete(this.ready.keys().next().value!);
     if (this.allowed && this.key(job.clip.id) === job.key) this.play(job.clip.id, now);
   }

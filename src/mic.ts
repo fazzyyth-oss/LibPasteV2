@@ -6,7 +6,7 @@ const RECORDER = "Photon.Voice.Unity.Recorder";
 
 /** Puts a sound into your own voice chat instead of your mic and gives the mic back after that. */
 export class Mic {
-  private old: { mic: Ref; source: number; clip: Ref | null; loop: boolean; mine: Ref; free: (() => void)[] } | null = null;
+  private old: { mic: Ref; source: number; clip: Ref | null; loop: boolean; mine: Ref; self: Ref | null; free: (() => void)[] } | null = null;
   private told = false;
   constructor(private speaker: Speaker) {}
 
@@ -20,18 +20,19 @@ export class Mic {
 
   private again(mic: Ref) { const f = classOf(mic).fn("RestartRecording")!; if (f.kinds.length) f.call(mic, true); else f.call(mic); }
 
-  play(mic: Ref | null, data: Float32Array, hear: boolean): "ok" | "muted" | "no" {
+  play(mic: Ref | null, data: Float32Array, hear: boolean, selfData?: Float32Array): "ok" | "muted" | "no" {
     this.stop();
     if (!alive(mic) || !this.has) return "no";
     if (get(mic, "TransmitEnabled", "transmitEnabled") === false) return "muted";
-    const clip = this.speaker.clip(data, RATE), before = get(mic, "AudioClip"), free = [pin(mic), pin(clip)];
+    const clip = this.speaker.clip(data, RATE), self = hear && selfData ? this.speaker.clip(selfData, RATE) : null, before = get(mic, "AudioClip"), free = [pin(mic), pin(clip)];
+    if (self) free.push(pin(self));
     if (alive(before)) free.push(pin(before));
-    this.old = { mic, source: Number(get(mic, "SourceType")), clip: alive(before) ? before : null, loop: get(mic, "LoopAudioClip") === true, mine: clip, free };
+    this.old = { mic, source: Number(get(mic, "SourceType")), clip: alive(before) ? before : null, loop: get(mic, "LoopAudioClip") === true, mine: clip, self, free };
     try {
       set(mic, "LoopAudioClip", false); set(mic, "AudioClip", clip); set(mic, "SourceType", this.fileSource!);
       this.again(mic);
     } catch (e: any) { log(`! soundboard: ${e?.message ?? e}`); this.stop(); return "no"; }
-    if (hear) this.speaker.hear(clip);
+    if (hear) this.speaker.hear(self ?? clip);
     return "ok";
   }
 
@@ -67,7 +68,11 @@ export class Mic {
       attempt("mic loop", () => { set(o.mic, "LoopAudioClip", o.loop); });
       attempt("mic again", () => this.again(o.mic));
     }
-    attempt("drop voice clip", () => { if (alive(o.mine)) cls("UnityEngine.Object")?.fn("Destroy", ["UnityEngine.Object"])?.call(null, o.mine); });
+    attempt("drop voice clip", () => {
+      const kill = cls("UnityEngine.Object")?.fn("Destroy", ["UnityEngine.Object"]);
+      if (alive(o.mine)) kill?.call(null, o.mine);
+      if (o.self && alive(o.self)) kill?.call(null, o.self);
+    });
     for (const f of o.free) f();
   }
 }

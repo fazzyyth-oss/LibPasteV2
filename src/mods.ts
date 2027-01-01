@@ -400,7 +400,7 @@ export function createPages(ctx: Context): { pages: Record<string, Page>; groups
           { id: "clips.refresh", label: "Refresh Sounds", tip: "Look in the sounds folder again and reload the sound buttons", act: () => ctx.clips.refresh() },
           { id: "clips.fixmic", label: "Fix Microphone", tip: "Restarts the microphone and voice chat if a sound stopped going through", act: () => ctx.clips.fixMic() },
           ...ctx.clips.mine.map((m): Item => ({ id: `clip.${m.id}`, label: () => ctx.clips.title(m.name), tip: "Press again to stop it", on: () => ctx.clips.playing === m.id, act: () => ctx.clips.press(m.id), ready })),
-          choice("clips.power", "Clip Volume", "clipPower", "Loud files always get turned down", { ready }),
+          choice("clips.power", "Clip Volume", "clipPower", "Loud is louder for other players and stays the same for you", { ready }),
           flag("clips.hear", "Hear It Too", "clipHear", "Also plays it on your own headset", { ready }),
           { id: "clips.own", label: "Add Your Own", tip: "MP3 and WAV files go in the sounds folder, then press Refresh Sounds", act: () => ctx.say("Put MP3 or WAV files in the sounds folder, then press Refresh Sounds") },
         ];

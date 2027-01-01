@@ -1005,10 +1005,10 @@ export class GorillaTag implements World {
   boardCount() { return this.boards.count; }
   quiet() { this.mic.stop(); this.speaker.stop(); }
   forget() { this.maps.stop(); }
-  speak(data: Float32Array | null, hear: boolean) {
+  speak(data: Float32Array | null, hear: boolean, selfData?: Float32Array) {
     if (!data) { this.mic.stop(); return "ok"; }
     const net = this.net(), own = net && this.inRoom() ? get(net, "LocalRecorder", "localRecorder") : null, mic = alive(own) ? own : this.tagger && this.inRoom() ? get(this.tagger, "myRecorder") : null;
-    return this.mic.play(mic ?? null, data, hear);
+    return this.mic.play(mic ?? null, data, hear, selfData);
   }
   fixVoice() {
     const net = this.net(), own = net && this.inRoom() ? get(net, "LocalRecorder", "localRecorder") : null;
